@@ -1,5 +1,7 @@
+
 import math, time
 import numpy as np, pandas as pd, requests
+
 MEXC_BASE="https://contract.mexc.com"
 DEFAULT_SYMBOL="ZEC_USDT"
 PAGE=1999
@@ -7,7 +9,7 @@ TAIL=8000
 INTERVAL_SECONDS = {
     "Min1": 60, "Min5": 300, "Min15": 900,
     "Min60": 3600, "Hour4": 14400, "Day1": 86400,
-    "Week1": 604800, "Month1": 2592000   # (month length is approximate)
+    "Week1": 604800, "Month1": 2592000
 }
 
 _LEN = ("period", "Length", int, 1, 1000)
@@ -27,7 +29,6 @@ OVERLAY_SPECS = {
                 ("mult", "Multiplier", float, 0.1, 10)],
 }
 
-# key, kind, default params, default color
 OVERLAYS = [
     ("EMA1", "ema", {"period": 20}, (1.00, 0.72, 0.22, 1)),
     ("EMA2", "ema", {"period": 50}, (0.66, 0.48, 0.91, 1)),
@@ -45,9 +46,12 @@ OVERLAYS = [
     ("KC", "keltner", {"period": 20, "mult": 2.0}, (0.95, 0.60, 0.90, 1)),
 ]
 OVERLAY_MAP = {k: (kind, d, c) for k, kind, d, c in OVERLAYS}
-NO_COLOR_KINDS = {"supertrend"}          # drawn green/red by trend direction
+NO_COLOR_KINDS = {"supertrend"}
 
-# kind -> [(series name, fixed color or None, width or "dots")]
+# FIX: Define colors before KIND_SERIES uses them
+GREEN = (0.12, 0.85, 0.55, 1)
+RED = (0.95, 0.25, 0.30, 1)
+
 KIND_SERIES = {
     "ema": [("v", None, 1.1)],
     "sma": [("v", None, 1.1)],
@@ -124,7 +128,6 @@ def _tail(df):
 
 
 def _atr(h, l, c, n):
-    """Wilder ATR on numpy arrays (first n-1 bars are NaN)."""
     prev = np.r_[c[0], c[:-1]]
     tr = np.maximum(h - l, np.maximum(np.abs(h - prev), np.abs(l - prev)))
     out = np.array(pd.Series(tr).ewm(alpha=1.0 / n, adjust=False).mean(), dtype=float)
@@ -305,13 +308,7 @@ def compute_pane(kind, df, p):
 # Market data
 # =====================================================================
 def parse_contracts(contracts):
-    """Pick USDT-margined markets out of the /contract/detail payload.
-
-    Tolerant on purpose: the old strict `futureType == 1` test silently
-    dropped every market when the field was missing or typed differently,
-    which left the picker empty.
-    """
-    if isinstance(contracts, dict):          # single contract returned as dict
+    if isinstance(contracts, dict):
         contracts = [contracts]
 
     def usdt(item):
@@ -320,7 +317,6 @@ def parse_contracts(contracts):
         return bool(symbol) and (quote == "USDT" or symbol.endswith("_USDT"))
 
     def tradable(item):
-        # state 0 = enabled; anything else (delisted/paused) is hidden.
         return str(item.get("state", 0)) in ("0", "0.0", "None", "")
 
     candidates = [i for i in contracts if isinstance(i, dict) and usdt(i)]
@@ -340,7 +336,6 @@ def parse_contracts(contracts):
 
 
 def get_contracts():
-    """Returns (coins, ok). ok=False means the list is only the fallback."""
     fallback = [{"symbol": DEFAULT_SYMBOL, "label": "ZECUSDT.P"}]
     try:
         response = requests.get(
@@ -357,7 +352,6 @@ def get_contracts():
 
 
 def fetch_klines(symbol, interval, start=None, end=None):
-    """One page of candles. start/end are unix seconds (optional)."""
     params = {"interval": interval}
     if start is not None:
         params["start"] = int(start)
@@ -395,15 +389,11 @@ def fetch_klines(symbol, interval, start=None, end=None):
 
 
 def get_candles(symbol, interval):
-    """Latest page (up to ~2000 candles). Older pages load as you pan back."""
     seconds = INTERVAL_SECONDS[interval]
     now = int(time.time())
     df = fetch_klines(symbol, interval, start=now - PAGE * seconds, end=now)
     if df.empty:
-        df = fetch_klines(symbol, interval)   # fallback: plain request
+        df = fetch_klines(symbol, interval)
     if df.empty:
         raise ValueError("No candle data returned")
     return df
-
-
-
