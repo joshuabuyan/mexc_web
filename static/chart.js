@@ -1791,235 +1791,710 @@
     if (state.activeDrawTool && state.draftPoints.length > 0) {
       const pts = [...state.draftPoints];
       if (state.draftPreviewPoint) pts.push(state.draftPreviewPoint);
-      drawSingleDrawing({ type: state.activeDrawTool, points: pts, color: "#000000", width: 1.5, line_style: "Solid" }, g, true);
+      drawSingleDrawing({ type: state.activeDrawTool, points: pts, color: "#000000", width: 1.0, line_style: "Solid" }, g, true);
     }
 
     ctx.restore();
 
-    if (state.lastPrice !== null && Number.isFinite(state.lastPrice)) {
-      const lp = state.lastPrice;
-      const ly = clamp(py(lp), g.priceTop, g.priceBottom);
-      const prevC = state.candles[count - 1]?.close ?? lp;
-      const rising = lp >= prevC;
-
-      ctx.strokeStyle = hexWithAlpha(rising ? GREEN : RED, 0.55);
-      ctx.setLineDash([4 * s, 3 * s]);
+    const lastC = state.candles[count - 1];
+    const lastPrice = lastC.close;
+    const prevC = count > 1 ? state.candles[count - 2].close : lastPrice;
+    const lastColor = lastPrice < prevC ? RED : GREEN;
+    const curY = py(lastPrice);
+    if (curY >= g.priceTop && curY <= g.priceBottom) {
+      ctx.strokeStyle = lastColor;
       ctx.lineWidth = 1;
+      ctx.setLineDash([5 * s, 3 * s]);
       ctx.beginPath();
-      ctx.moveTo(g.left, ly);
-      ctx.lineTo(g.right, ly);
+      ctx.moveTo(g.left, curY);
+      ctx.lineTo(g.right, curY);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
 
-      const tfSec = INTERVAL_SECONDS[state.interval] || 900;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const lastBarSec = state.candles[count - 1].time;
-      const rem = Math.max(0, lastBarSec + tfSec - nowSec);
-      const cdTxt = fmtCountdown(rem);
+    if (state.activeDrawTool && state.drawCursorPos) {
+      const cx = clamp(state.drawCursorPos[0], g.left, g.right);
+      const cy = clamp(state.drawCursorPos[1], g.priceTop, g.priceBottom);
+      ctx.strokeStyle = "rgba(90, 102, 128, 0.75)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4 * s, 3 * s]);
+      ctx.beginPath(); ctx.moveTo(cx, g.priceTop); ctx.lineTo(cx, g.paneBottom); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(g.left, cy); ctx.lineTo(g.right, cy); ctx.stroke();
+      ctx.setLineDash([]);
 
-      const boxW = g.W - g.right - 2;
-      const boxH = 17 * s;
-      const boxTop = clamp(ly - boxH / 2, g.priceTop, g.priceBottom - boxH);
+      ctx.fillStyle = BLUE;
+      ctx.beginPath(); ctx.arc(cx, cy, 4 * s, 0, Math.PI * 2); ctx.fill();
 
-      ctx.fillStyle = rising ? GREEN : RED;
-      ctx.fillRect(g.right + 1, boxTop, boxW, boxH);
+      const pVal = yToPrice(cy, g);
+      const tagW = g.axisW - 6;
+      const tagH = 18 * s;
+      const tagY = clamp(cy - tagH / 2, g.priceTop, g.priceBottom - tagH);
+      ctx.fillStyle = "#141923";
+      ctx.fillRect(g.right + 4, tagY, tagW, tagH);
       ctx.fillStyle = "#ffffff";
       ctx.font = `700 ${Math.round(9.5 * s)}px system-ui, sans-serif`;
-      ctx.textAlign = "left";
+      ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(formatPrice(lp), g.right + 4, boxTop + boxH / 2);
+      ctx.fillText(formatPrice(pVal), g.right + 4 + tagW / 2, tagY + tagH / 2);
+    }
 
-      const cdTop = boxTop + boxH + 1;
-      if (cdTop + 13 * s <= g.priceBottom) {
-        ctx.fillStyle = THEME.panel;
-        ctx.fillRect(g.right + 1, cdTop, boxW, 13 * s);
-        ctx.strokeStyle = NEWS_TIMER_COLOR;
-        ctx.strokeRect(g.right + 1.5, cdTop + 0.5, boxW - 1, 12 * s);
-        ctx.fillStyle = NEWS_TIMER_COLOR;
-        ctx.font = `700 ${Math.round(8.5 * s)}px system-ui, sans-serif`;
-        ctx.fillText(cdTxt, g.right + 4, cdTop + 6.5 * s);
+    if (state.crosshairActive && state.crosshairIndex !== null) {
+      const crossX = g.right - (state.rightIdx - state.crosshairIndex + 0.5) * slot;
+      const crossY = clamp(state.crosshairY, g.priceTop, g.priceBottom);
+      if (crossX >= g.left && crossX <= g.right) {
+        ctx.strokeStyle = hexWithAlpha(THEME.text, 0.8);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4 * s, 3 * s]);
+        ctx.beginPath(); ctx.moveTo(crossX, g.priceTop); ctx.lineTo(crossX, g.paneBottom); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(g.left, crossY); ctx.lineTo(g.right, crossY); ctx.stroke();
+        ctx.setLineDash([]);
       }
     }
 
+    const axisX = g.right + 4;
+    const axisWidth = Math.max(36, g.W - axisX - 2);
     ctx.fillStyle = THEME.muted;
-    ctx.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
-    ctx.textAlign = "left";
+    ctx.font = `${Math.round(10 * s)}px system-ui, sans-serif`;
+    ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     for (let i = 0; i < 5; i++) {
-      const val = low + (i / 4) * priceRange;
-      const y = g.priceBottom - (i / 4) * g.priceHeight;
-      ctx.fillText(formatPrice(val), g.right + 4, y);
+      const ratio = i / 4;
+      const val = low + ratio * priceRange;
+      const y = g.priceBottom - ratio * g.priceHeight;
+      ctx.fillText(formatPrice(val), g.W - 5, y);
+    }
+
+    const isDaily = INTERVAL_SECONDS[state.interval] >= 86400;
+    ctx.fillStyle = THEME.muted;
+    ctx.font = `${Math.round(9 * s)}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < 5; i++) {
+      if (g.width < 88 * 5 * s && i % 2 === 1) continue;
+      const x = g.left + (i / 4) * g.width;
+      const bar = Math.round(state.rightIdx + 0.5 - (g.right - x) / slot);
+      if (bar < 0) continue;
+      const ts = barToTime(bar);
+      const lbl = formatTimeLabel(ts, isDaily);
+      const lx = clamp(x, g.left + 38 * s, g.right - 38 * s);
+      ctx.fillText(lbl, lx, g.H - 11 * s);
+    }
+
+    const tagW = Math.max(42, axisWidth - 2);
+    const tagH = 19 * s;
+    const tagY = clamp(curY - tagH / 2, 2, g.H - 25 * s - tagH);
+    ctx.fillStyle = lastColor;
+    ctx.fillRect(axisX, tagY, tagW, tagH);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 ${Math.round(10 * s)}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(formatPrice(lastPrice), axisX + tagW / 2, tagY + tagH / 2);
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    let nextCandleClose = null;
+    if (state.interval === "Month1") {
+      const d = new Date(lastC.time * 1000);
+      nextCandleClose = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000);
+    } else {
+      const tfSec = INTERVAL_SECONDS[state.interval];
+      if (tfSec) {
+        nextCandleClose = lastC.time + tfSec;
+        while (nextCandleClose <= nowSec) {
+          nextCandleClose += tfSec;
+        }
+      }
+    }
+    if (nextCandleClose !== null) {
+      const closeIn = nextCandleClose - nowSec;
+      const timerH = 16 * s;
+      ctx.fillStyle = lastColor;
+      ctx.fillRect(axisX, tagY + tagH, tagW, timerH);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 ${Math.round(9 * s)}px system-ui, sans-serif`;
+      ctx.fillText(fmtCountdown(closeIn), axisX + tagW / 2, tagY + tagH + timerH / 2);
+    }
+
+    if (state.newsEnabled && state.newsItems.length > 0) {
+      const upcoming = state.newsItems.filter((x) => x.timestamp > nowSec);
+      if (upcoming.length > 0) {
+        const nextTs = Math.min(...upcoming.map((x) => x.timestamp));
+        const newsIn = nextTs - nowSec;
+        const nh = 28 * s;
+        ctx.fillStyle = newsIn < 300 ? RED : NEWS_TIMER_COLOR;
+        ctx.fillRect(axisX, 2, tagW, nh);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `700 ${Math.round(8.5 * s)}px system-ui, sans-serif`;
+        ctx.fillText("NEWS", axisX + tagW / 2, 2 + nh * 0.32);
+        ctx.fillText(fmtCountdown(newsIn), axisX + tagW / 2, 2 + nh * 0.72);
+      }
+    }
+
+    const j = state.crosshairActive && state.crosshairIndex !== null
+      ? clamp(state.crosshairIndex, 0, count - 1)
+      : count - 1;
+    const barC = state.candles[j];
+
+    let topOffset = 10 * s;
+    if (state.crosshairActive) {
+      ctx.fillStyle = THEME.text;
+      ctx.font = `${Math.round(10 * s)}px system-ui, sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        `O ${formatPrice(barC.open)}   H ${formatPrice(barC.high)}   L ${formatPrice(barC.low)}   C ${formatPrice(barC.close)}`,
+        g.left + 2, topOffset
+      );
+      topOffset += 16 * s;
+    }
+
+    const legItems = [];
+    for (const [key, kind] of OVERLAYS) {
+      if (!state.activeOverlays.has(key)) continue;
+      const arr = state.indData[key];
+      const arow = rowAt(arr, j);
+      if (!arow) continue;
+      const lbl = overlayLabel(key, state.params[key]);
+      if (BAND_KINDS.has(kind)) {
+        const up = arow.up, lw = arow.low;
+        if (up != null && lw != null) legItems.push({ text: `${lbl} ${formatPrice(up)} / ${formatPrice(lw)}`, color: state.colors[key] });
+      } else if (kind === "supertrend") {
+        if (arow.up != null) legItems.push({ text: `${lbl} ${formatPrice(arow.up)}`, color: GREEN });
+        else if (arow.dn != null) legItems.push({ text: `${lbl} ${formatPrice(arow.dn)}`, color: RED });
+      } else {
+        const val = arow.v;
+        if (val != null) legItems.push({ text: `${lbl} ${formatPrice(val)}`, color: state.colors[key] });
+      }
+    }
+    if (legItems.length > 0) {
+      ctx.font = `${Math.round(10 * s)}px system-ui, sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      let lx = g.left + 2, ly = topOffset;
+      for (const item of legItems) {
+        const wTxt = ctx.measureText(item.text).width + 12 * s;
+        if (lx + wTxt > g.right && lx > g.left + 4) {
+          lx = g.left + 2;
+          ly += 14 * s;
+        }
+        ctx.fillStyle = item.color;
+        ctx.fillText(item.text, lx, ly);
+        lx += wTxt;
+      }
     }
 
     if (g.paneOn) {
-      ctx.textBaseline = "top";
-      ctx.fillText(state.pane === "volume" ? "Vol" : paneLabel(state.pane, state.params[state.pane] || {}), g.right + 4, g.paneTop + 2);
-      ctx.textBaseline = "bottom";
-      ctx.fillText("0", g.right + 4, g.paneBottom - 1);
-    }
-
-    const isDaily = ["Day1", "Week1", "Month1"].includes(state.interval);
-    const step = Math.max(1, Math.floor(vis.length / 6));
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const timeY = g.H - 11.5 * s;
-    for (let k = 0; k < vis.length; k += step) {
-      const v = vis[k];
-      if (v.x > g.left + 25 && v.x < g.right - 25) {
-        ctx.fillText(formatTimeLabel(v.c.time, isDaily), v.x, timeY);
+      let pTxt = "";
+      if (state.pane === "volume") {
+        pTxt = `Vol  ${formatVolume(barC.volume)}`;
+      } else {
+        const name = paneLabel(state.pane, state.params[state.pane]);
+        const spec = PANE_DRAW[state.pane];
+        const row = rowAt(state.paneData, j);
+        const vals = [];
+        if (spec && row) {
+          for (const [n] of spec.lines) if (row[n] != null && Number.isFinite(row[n])) vals.push(fmtNum(row[n]));
+          if (spec.hist && row[spec.hist] != null && Number.isFinite(row[spec.hist])) vals.push(fmtNum(row[spec.hist]));
+        }
+        pTxt = name + (vals.length ? "  " + vals.join("  ") : "");
       }
-    }
-
-    let legendY = g.priceTop + 12 * s;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    for (const [key, _kind, _d, _c] of OVERLAYS) {
-      if (!state.activeOverlays.has(key)) continue;
-      const lbl = overlayLabel(key, state.params[key]);
-      ctx.font = `700 ${Math.round(9.5 * s)}px system-ui, sans-serif`;
-      const col = state.colors[key];
-      ctx.fillStyle = col;
-      ctx.fillText(lbl, g.left + 4, legendY);
-      legendY += 13 * s;
-    }
-
-    if (state.activeDrawTool) {
-      const toolMeta = DRAWING_TOOL_MAP[state.activeDrawTool];
-      const need = toolMeta ? toolMeta.pts : 2;
-      const curPts = state.draftPoints.length;
-      const hint = `Drawing: ${toolMeta ? toolMeta.label : state.activeDrawTool} (${curPts}/${need} pts) — Tap chart to place, Esc to cancel`;
-      ctx.font = `700 ${Math.round(10 * s)}px system-ui, sans-serif`;
-      const hw = ctx.measureText(hint).width + 12 * s;
-      const hx = g.left + 4;
-      const hy = g.priceBottom - 22 * s;
-      ctx.fillStyle = hexWithAlpha(THEME.panel, 0.92);
-      ctx.fillRect(hx, hy, hw, 18 * s);
-      ctx.strokeStyle = BLUE;
-      ctx.strokeRect(hx, hy, hw, 18 * s);
-      ctx.fillStyle = THEME.text;
-      ctx.fillText(hint, hx + 6 * s, hy + 9 * s);
-    }
-
-    if (state.crosshairActive && state.crosshairIndex !== null && state.crosshairIndex >= 0 && state.crosshairIndex < count) {
-      const idx = state.crosshairIndex;
-      const c = state.candles[idx];
-      const cx = g.right - (state.rightIdx - idx + 0.5) * slot;
-      const cy = clamp(state.crosshairY, g.priceTop, g.priceBottom);
-
-      ctx.strokeStyle = hexWithAlpha(THEME.text, 0.45);
-      ctx.setLineDash([3 * s, 3 * s]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, g.priceTop);
-      ctx.lineTo(cx, g.H - 23 * s);
-      ctx.moveTo(g.left, cy);
-      ctx.lineTo(g.right, cy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const cp = yToPrice(cy, g);
-      ctx.fillStyle = THEME.panel;
-      ctx.fillRect(g.right + 1, cy - 8 * s, g.W - g.right - 2, 16 * s);
-      ctx.strokeStyle = THEME.text;
-      ctx.strokeRect(g.right + 1, cy - 8 * s, g.W - g.right - 2, 16 * s);
-      ctx.fillStyle = THEME.text;
-      ctx.font = `700 ${Math.round(9 * s)}px system-ui, sans-serif`;
-      ctx.textAlign = "left";
-      ctx.fillText(formatPrice(cp), g.right + 4, cy);
-
-      const tLbl = formatTimeLabel(c.time, isDaily);
-      ctx.font = `700 ${Math.round(9 * s)}px system-ui, sans-serif`;
-      const tw = ctx.measureText(tLbl).width + 8;
-      ctx.fillStyle = THEME.panel;
-      ctx.fillRect(cx - tw / 2, g.H - 22 * s, tw, 18 * s);
-      ctx.strokeStyle = THEME.text;
-      ctx.strokeRect(cx - tw / 2, g.H - 22 * s, tw, 18 * s);
-      ctx.fillStyle = THEME.text;
-      ctx.textAlign = "center";
-      ctx.fillText(tLbl, cx, g.H - 13 * s);
-
-      const oh = `O ${formatPrice(c.open)}  H ${formatPrice(c.high)}  L ${formatPrice(c.low)}  C ${formatPrice(c.close)}  V ${formatVolume(c.volume)}`;
-      ctx.font = `700 ${Math.round(9.5 * s)}px system-ui, sans-serif`;
+      ctx.fillStyle = THEME.muted;
+      ctx.font = `${Math.round(9 * s)}px system-ui, sans-serif`;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      const ohW = ctx.measureText(oh).width + 10;
-      ctx.fillStyle = hexWithAlpha(THEME.panel, 0.88);
-      ctx.fillRect(g.left + 2, g.priceTop + 2, ohW, 15 * s);
-      ctx.fillStyle = THEME.text;
-      ctx.fillText(oh, g.left + 7, g.priceTop + 4.5);
+      ctx.fillText(pTxt, g.left + 4, g.paneTop + 2);
     }
   }
 
   // =====================================================================
-  // 8. Backend API Client & Data Synchronization
+  // 8. Touch, Trackpad, Mouse Wheel & Fling Physics
   // =====================================================================
-  async function apiGet(path) {
-    const resp = await fetch(path, { cache: "no-store" });
+  const activePointers = new Map();
+  let axisPointerId = null;
+  let axisY0 = 0;
+  let axisRange0 = null;
+  let lastAxisTapT = 0;
+  let dragLastX = 0, dragLastY = 0, startX = 0, startY = 0, startInPrice = false, vdrag = false;
+  let pinchDist0 = 1, pinchCount0 = 80, pinchAnchor = 0;
+  let pinchSpanY0 = 1, pinchPrice0 = null;
+  let vel = 0, lastMoveT = 0, flingRaf = null;
+  let tapStartPos = [0, 0], tapStartT = 0;
+  let cursorPress = null;
+  let touchMode = false;
+
+  function stopFling() {
+    if (flingRaf !== null) {
+      cancelAnimationFrame(flingRaf);
+      flingRaf = null;
+    }
+    vel = 0;
+  }
+
+  function startFling() {
+    if (flingRaf !== null) return;
+    let prevT = performance.now();
+    const step = (now) => {
+      const dt = Math.min((now - prevT) / 1000, 0.05);
+      prevT = now;
+      vel *= Math.exp(-3.5 * dt);
+      const target = state.rightIdx + vel * dt;
+      state.rightIdx = target;
+      clampView();
+      requestDraw();
+      if (Math.abs(vel) < 0.8 || Math.abs(state.rightIdx - target) > 1e-6) {
+        stopFling();
+        scheduleSavePrefs();
+      } else {
+        flingRaf = requestAnimationFrame(step);
+      }
+    };
+    flingRaf = requestAnimationFrame(step);
+  }
+
+  function commitCursorAnchor() {
+    if (!state.drawCursorPos || state.candles.length === 0) return;
+    const g = getGeometry();
+    const [cx, cy] = state.drawCursorPos;
+    state.draftPoints.push({ time: xToTime(cx, g), price: yToPrice(cy, g) });
+    state.draftPreviewPoint = null;
+    const reqPts = DRAWING_TOOL_MAP[state.activeDrawTool]?.pts || 2;
+    const list = getDrawings();
+    if (state.draftPoints.length >= reqPts) {
+      list.push({
+        type: state.activeDrawTool,
+        points: state.draftPoints.slice(0, reqPts),
+        color: "#000000",
+        width: 1.0,
+        line_style: "Solid",
+        visible: true,
+        locked: false,
+      });
+      state.selectedDrawingIdx = list.length - 1;
+      state.draftPoints = [];
+      state.activeDrawTool = null;
+      state.drawCursorPos = null;
+      updateDrawingQuickBar();
+      savePrefs();
+    }
+    requestDraw();
+  }
+
+  function findDrawingAt(x, y, g) {
+    const tol = 16 * state.uiScale;
+    const list = getDrawings();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i];
+      if (d.visible === false) continue;
+      const pts = (d.points || []).map((p) => [timeToX(p.time, g), priceToY(p.price, g)]);
+      for (let a = 0; a < pts.length; a++) {
+        if (Math.hypot(x - pts[a][0], y - pts[a][1]) <= 22 * state.uiScale) return [i, a];
+      }
+      for (let k = 0; k < pts.length - 1; k++) {
+        const [ax, ay] = pts[k], [bx, by] = pts[k + 1];
+        const dx = bx - ax, dy = by - ay;
+        const den = dx * dx + dy * dy;
+        const t = den <= 1e-9 ? 0 : clamp(((x - ax) * dx + (y - ay) * dy) / den, 0, 1);
+        if (Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= tol) return [i, null];
+      }
+      if (pts.length >= 1) {
+        const tType = d.type;
+        if (tType === "hline" && Math.abs(y - pts[0][1]) <= tol) return [i, null];
+        if (tType === "hray" && x >= pts[0][0] - tol && Math.abs(y - pts[0][1]) <= tol) return [i, null];
+        if (tType === "vline" && Math.abs(x - pts[0][0]) <= tol) return [i, null];
+        if (tType === "crossline" && (Math.abs(x - pts[0][0]) <= tol || Math.abs(y - pts[0][1]) <= tol)) return [i, null];
+      }
+    }
+    return [null, null];
+  }
+
+  function localXY(e) {
+    const r = canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (state.candles.length === 0) return;
+    const [x, y] = localXY(e);
+    const g = getGeometry();
+    const factor = e.deltaY > 0 ? 1.12 : 0.89;
+    if (x > g.right && y <= g.priceBottom) {
+      scalePriceAxis(factor);
+    } else {
+      const slotOld = getSlot(g);
+      const anchor = state.rightIdx + 0.5 - (g.right - x) / slotOld;
+      state.viewCount *= factor;
+      clampView();
+      const slotNew = getSlot(g);
+      state.rightIdx = anchor + (g.right - x) / slotNew - 0.5;
+      clampView();
+      scheduleSavePrefs();
+      requestDraw();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("dblclick", (e) => {
+    const [x, y] = localXY(e);
+    const g = getGeometry();
+    if (x > g.right && y <= g.priceBottom) {
+      setAutoScale(true);
+    }
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    const [x, y] = localXY(e);
+
+    if (e.pointerId === axisPointerId && axisRange0) {
+      e.preventDefault();
+      const [lo0, hi0] = axisRange0;
+      const ph = Math.max(40, getGeometry().priceHeight);
+      const factor = Math.exp((y - axisY0) / (0.55 * ph));
+      const mid = (lo0 + hi0) / 2;
+      setManualRange(mid - (mid - lo0) * factor, mid + (hi0 - mid) * factor);
+      return;
+    }
+
+    if (!activePointers.has(e.pointerId)) {
+      if (state.activeDrawTool && state.candles.length > 0 && !touchMode && !cursorPress) {
+        const g = getGeometry();
+        const cx = clamp(x, g.left, g.right);
+        const cy = clamp(y, g.priceTop, g.priceBottom);
+        state.drawCursorPos = [cx, cy];
+        if (state.draftPoints.length > 0) {
+          state.draftPreviewPoint = { time: xToTime(cx, g), price: yToPrice(cy, g) };
+        }
+        requestDraw();
+      }
+      return;
+    }
+
+    if (cursorPress && e.pointerId === cursorPress.id) {
+      if (!cursorPress.moved) {
+        if (Math.hypot(x - cursorPress.start[0], y - cursorPress.start[1]) < 8 * state.uiScale) return;
+        cursorPress.moved = true;
+        cursorPress.last = [x, y];
+        return;
+      }
+      const g = getGeometry();
+      let [cx, cy] = state.drawCursorPos || [x, y];
+      cx = clamp(cx + (x - cursorPress.last[0]), g.left, g.right);
+      cy = clamp(cy + (y - cursorPress.last[1]), g.priceTop, g.priceBottom);
+      cursorPress.last = [x, y];
+      state.drawCursorPos = [cx, cy];
+      if (state.draftPoints.length > 0) {
+        state.draftPreviewPoint = { time: xToTime(cx, g), price: yToPrice(cy, g) };
+      }
+      requestDraw();
+      return;
+    }
+
+    const list = getDrawings();
+    if (state.draggingDrawing && state.selectedDrawingIdx !== null) {
+      if (Math.hypot(x - tapStartPos[0], y - tapStartPos[1]) > 4 * state.uiScale) {
+        state.dragMoved = true;
+      }
+      const obj = list[state.selectedDrawingIdx];
+      if (!obj || obj.locked) return;
+      const g = getGeometry();
+      const curTime = xToTime(x, g);
+      const curPrice = yToPrice(y, g);
+      const pts = obj.points || [];
+      if (state.draggingAnchorIdx !== null && pts[state.draggingAnchorIdx]) {
+        pts[state.draggingAnchorIdx].time = curTime;
+        pts[state.draggingAnchorIdx].price = curPrice;
+      } else {
+        const dTime = curTime - state.dragLastTime;
+        const dPrice = curPrice - state.dragLastPrice;
+        state.dragLastTime = curTime;
+        state.dragLastPrice = curPrice;
+        for (const pt of pts) {
+          pt.time += dTime;
+          pt.price += dPrice;
+        }
+      }
+      requestDraw();
+      return;
+    }
+
+    activePointers.set(e.pointerId, [x, y]);
+    if (activePointers.size >= 2) {
+      const [a, b] = Array.from(activePointers.values());
+      const dist = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+      const g = getGeometry();
+      state.viewCount = (pinchCount0 * pinchDist0) / dist;
+      clampView();
+      const midX = (a[0] + b[0]) / 2;
+      state.rightIdx = pinchAnchor + (g.right - midX) / getSlot(g) - 0.5;
+      clampView();
+
+      const spanY = Math.abs(a[1] - b[1]);
+      if (pinchPrice0 && pinchSpanY0 > 24 * state.uiScale && spanY > 16 * state.uiScale) {
+        const yFactor = clamp(pinchSpanY0 / spanY, 0.25, 4.0);
+        const [lo0, hi0] = pinchPrice0;
+        const midP = (lo0 + hi0) / 2;
+        setManualRange(midP - (midP - lo0) * yFactor, midP + (hi0 - midP) * yFactor);
+      }
+
+      state.crosshairActive = false;
+      requestDraw();
+    } else {
+      const g = getGeometry();
+      const deltaX = x - dragLastX;
+      dragLastX = x;
+      const bars = deltaX / getSlot(g);
+      state.rightIdx -= bars;
+      const now = performance.now() / 1000;
+      const dt = now - lastMoveT;
+      if (dt > 0.001) {
+        const inst = clamp(-bars / dt, -400, 400);
+        vel = 0.5 * vel + 0.5 * inst;
+      }
+      lastMoveT = now;
+      clampView();
+
+      const moveThresh = (e.pointerType === "touch" ? 6 : 10) * state.uiScale;
+      if (!vdrag && startInPrice && state.range && Math.abs(y - startY) > moveThresh) {
+        vdrag = true;
+        setAutoScale(false, false);
+        dragLastY = y;
+      }
+      if (vdrag && state.manLow !== null) {
+        const dy = y - dragLastY;
+        dragLastY = y;
+        const shift = (dy * (state.manHigh - state.manLow)) / g.priceHeight;
+        state.manLow += shift;
+        state.manHigh += shift;
+        state.crosshairActive = false;
+        requestDraw();
+      } else {
+        state.crosshairIndex = clamp(Math.round(xToBar(x, g)), 0, state.candles.length - 1);
+        state.crosshairY = clamp(y, g.priceTop, g.priceBottom);
+        state.crosshairActive = true;
+        requestDraw();
+      }
+    }
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state.candles.length === 0) return;
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    const [x, y] = localXY(e);
+    const g = getGeometry();
+    const axisHitPad = e.pointerType === "touch" ? 16 * state.uiScale : 4;
+    const onAxis = x >= (g.right - axisHitPad) && y <= g.priceBottom;
+
+    if (onAxis) {
+      if (!state.range) return;
+      const nowT = performance.now();
+      if (nowT - lastAxisTapT < 350) {
+        lastAxisTapT = 0;
+        axisPointerId = null;
+        axisRange0 = null;
+        setAutoScale(true);
+        return;
+      }
+      lastAxisTapT = nowT;
+      stopFling();
+      axisPointerId = e.pointerId;
+      axisY0 = y;
+      if (state.autoScale) {
+        setAutoScale(false, false);
+      }
+      if (state.manLow === null) {
+        [state.manLow, state.manHigh] = state.range;
+      }
+      axisRange0 = [state.manLow, state.manHigh];
+      return;
+    }
+
+    if (e.pointerType === "touch") touchMode = true;
+
+    if (state.activeDrawTool) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      stopFling();
+      const cx = clamp(x, g.left, g.right);
+      const cy = clamp(y, g.priceTop, g.priceBottom);
+      if (e.pointerType === "touch") {
+        cursorPress = { id: e.pointerId, start: [x, y], last: [x, y], moved: false };
+        if (!state.drawCursorPos) state.drawCursorPos = [cx, cy];
+        activePointers.set(e.pointerId, [x, y]);
+      } else {
+        state.drawCursorPos = [cx, cy];
+        commitCursorAnchor();
+      }
+      requestDraw();
+      return;
+    }
+
+    stopFling();
+    state.dragMoved = false;
+    tapStartPos = [x, y];
+    tapStartT = performance.now();
+
+    if (activePointers.size === 0) {
+      const prevSel = state.selectedDrawingIdx;
+      const [hitIdx, hitAnchor] = findDrawingAt(x, y, g);
+      if (hitIdx !== null) {
+        state.selectedDrawingIdx = hitIdx;
+        state.wasAlreadySelected = prevSel === hitIdx;
+        state.draggingDrawing = true;
+        state.draggingAnchorIdx = hitAnchor;
+        state.dragLastTime = xToTime(x, g);
+        state.dragLastPrice = yToPrice(y, g);
+        updateDrawingQuickBar();
+        requestDraw();
+        return;
+      } else if (prevSel !== null) {
+        state.selectedDrawingIdx = null;
+        state.wasAlreadySelected = false;
+        updateDrawingQuickBar();
+        requestDraw();
+      }
+    }
+
+    activePointers.set(e.pointerId, [x, y]);
+    if (activePointers.size === 1) {
+      dragLastX = x;
+      dragLastY = y;
+      startX = x;
+      startY = y;
+      startInPrice = y <= g.priceBottom;
+      vdrag = false;
+      lastMoveT = performance.now() / 1000;
+      vel = 0;
+    } else if (activePointers.size === 2) {
+      const [a, b] = Array.from(activePointers.values());
+      pinchDist0 = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+      pinchCount0 = state.viewCount;
+      const midX = (a[0] + b[0]) / 2;
+      pinchAnchor = state.rightIdx + 0.5 - (g.right - midX) / getSlot(g);
+      pinchSpanY0 = Math.abs(a[1] - b[1]);
+      if (state.range) {
+        if (state.autoScale) {
+          setAutoScale(false, false);
+          [state.manLow, state.manHigh] = state.range;
+        }
+        pinchPrice0 = [state.manLow, state.manHigh];
+      } else {
+        pinchPrice0 = null;
+      }
+    }
+  });
+
+  function onPointerFinish(e) {
+    if (e.pointerId === axisPointerId) {
+      axisPointerId = null;
+      axisRange0 = null;
+      scheduleSavePrefs();
+      return;
+    }
+
+    const [x, y] = localXY(e);
+    if (cursorPress && e.pointerId === cursorPress.id) {
+      const wasMoved = cursorPress.moved;
+      cursorPress = null;
+      activePointers.delete(e.pointerId);
+      if (!wasMoved) commitCursorAnchor();
+      return;
+    }
+
+    const wasDraggingDrawing = state.draggingDrawing;
+    const wasDragMoved = state.dragMoved;
+    if (state.draggingDrawing) {
+      state.draggingDrawing = false;
+      state.draggingAnchorIdx = null;
+      if (wasDragMoved) savePrefs();
+    }
+
+    const hadPointer = activePointers.has(e.pointerId);
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 1) {
+      const [rem] = Array.from(activePointers.values());
+      dragLastX = rem[0];
+      dragLastY = rem[1];
+      startX = rem[0];
+      startY = rem[1];
+      lastMoveT = performance.now() / 1000;
+      vel = 0;
+      return;
+    }
+
+    if (hadPointer && activePointers.size === 0 && !wasDraggingDrawing) {
+      const dt = performance.now() - tapStartT;
+      const dist = Math.hypot(x - tapStartPos[0], y - tapStartPos[1]);
+      if (dt < 260 && dist < 10 * state.uiScale) {
+        const hitNews = state.newsHitboxes.find((hb) => Math.hypot(x - hb.cx, y - hb.cy) <= hb.r);
+        if (hitNews) {
+          openNewsModal(hitNews.item);
+          return;
+        }
+        if (state.crosshairActive && state.crosshairIndex !== null) {
+          const g = getGeometry();
+          const cx = g.right - (state.rightIdx - state.crosshairIndex + 0.5) * getSlot(g);
+          if (Math.hypot(x - cx, y - state.crosshairY) < 16 * state.uiScale) {
+            state.crosshairActive = false;
+            requestDraw();
+            return;
+          }
+        }
+        const g = getGeometry();
+        if (x >= g.left && x <= g.right && y >= g.priceTop && y <= g.paneBottom) {
+          state.crosshairIndex = clamp(Math.round(xToBar(x, g)), 0, state.candles.length - 1);
+          state.crosshairY = clamp(y, g.priceTop, g.priceBottom);
+          state.crosshairActive = true;
+          requestDraw();
+          return;
+        }
+      }
+      if (!vdrag && Math.abs(vel) > 1.5 && (performance.now() / 1000 - lastMoveT) < 0.12) {
+        startFling();
+      } else {
+        scheduleSavePrefs();
+      }
+    } else if (activePointers.size === 0) {
+      scheduleSavePrefs();
+    }
+  }
+
+  canvas.addEventListener("pointerup", onPointerFinish);
+  canvas.addEventListener("pointercancel", onPointerFinish);
+
+  // =====================================================================
+  // 9. Data Fetching, Live Polling & Indicators
+  // =====================================================================
+  let loadSeq = 0;
+
+  async function apiJson(url) {
+    const resp = await fetch(url, { cache: "no-store" });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     return resp.json();
   }
 
-  function mergeCandles(existing, incoming) {
-    const map = new Map();
-    for (const r of existing) {
-      if (isValidCandleRow(r)) map.set(r.time, r);
-    }
-    for (const r of incoming) {
-      if (isValidCandleRow(r)) {
-        map.set(r.time, {
-          time: Number(r.time),
-          open: Number(r.open),
-          high: Number(r.high),
-          low: Number(r.low),
-          close: Number(r.close),
-          volume: Number.isFinite(Number(r.volume)) ? Number(r.volume) : 0,
-        });
-      }
-    }
-    const sorted = Array.from(map.values()).sort((a, b) => a.time - b.time);
-    return sorted.length > MAX_CANDLES ? sorted.slice(-MAX_CANDLES) : sorted;
+  function setStatus(txt) {
+    document.getElementById("status-label").textContent = txt;
   }
 
-  function updateStatusText(extra = "") {
-    const symObj = state.coins.find((c) => c.symbol === state.symbol);
-    const lbl = symObj ? symObj.label : state.symbol.replace("_USDT", "USDT.P");
-    const tf = TF_LABELS[state.interval] || state.interval;
-    const n = state.candles.length;
-    const mode = state.following ? "LIVE" : `PAN (${Math.max(0, Math.round(n - 1 - state.rightIdx))}b back)`;
-    const scaleTxt = state.autoScale ? "AUTO" : "MAN";
-    const coinStatus = state.coinsLoading ? " • coins..." : (state.coinsOk ? "" : " • offline/fallback");
-    document.getElementById("status-label").textContent =
-      `${lbl} • ${tf} • ${n} bars • ${mode} • ${scaleTxt}${coinStatus}${extra ? " • " + extra : ""}`;
-  }
-
-  function updatePriceHeader() {
+  function updateHeaderPrice(price, rate) {
     const el = document.getElementById("price-label");
-    if (state.lastPrice === null || !Number.isFinite(state.lastPrice)) {
-      el.textContent = "--";
+    if (!Number.isFinite(price)) return;
+    el.textContent = formatPrice(price);
+    if (rate !== null && rate !== undefined && Number.isFinite(rate)) {
+      el.style.color = rate >= 0 ? GREEN : RED;
+    } else {
       el.style.color = THEME.text;
-      return;
     }
-    const prevC = state.candles.length > 0 ? state.candles[state.candles.length - 1].close : state.lastPrice;
-    el.textContent = formatPrice(state.lastPrice);
-    el.style.color = state.lastPrice >= prevC ? GREEN : RED;
   }
 
-  function refreshCoinLogo() {
-    const symObj = state.coins.find((c) => c.symbol === state.symbol);
-    const base = (symObj ? symObj.base : state.symbol.split("_")[0]) || "ZEC";
-    const cleanBase = base.replace(/^\d+/, "") || base;
+  async function loadCoinLogo(base) {
+    const clean = (base || "ZEC").replace(/^\d+/, "") || "ZEC";
     const img = document.getElementById("coin-logo-img");
     const badge = document.getElementById("coin-logo-badge");
-    badge.textContent = cleanBase.slice(0, 3).toUpperCase();
-    img.classList.add("hidden");
-    badge.classList.remove("hidden");
-
-    const reqSym = state.symbol;
-    apiGet(`/api/logo?base=${encodeURIComponent(base)}`)
-      .then((res) => {
-        if (state.symbol !== reqSym || !res || !res.url) return;
+    badge.textContent = clean.slice(0, 4);
+    try {
+      const data = await apiJson(`/api/logo?base=${encodeURIComponent(clean)}`);
+      if (data.url) {
         img.onload = () => {
-          if (state.symbol !== reqSym) return;
           img.classList.remove("hidden");
           badge.classList.add("hidden");
         };
@@ -2027,345 +2502,328 @@
           img.classList.add("hidden");
           badge.classList.remove("hidden");
         };
-        img.src = res.url;
-      })
-      .catch(() => {});
+        img.src = data.url;
+      }
+    } catch (_) {
+      img.classList.add("hidden");
+      badge.classList.remove("hidden");
+    }
+  }
+
+  function updateCoinButtonLabel() {
+    const found = state.coins.find((c) => c.symbol === state.symbol);
+    const lbl = found ? found.label : `${state.symbol.replace("_", "")}.P`;
+    const base = found ? found.base : state.symbol.split("_")[0];
+    document.getElementById("coin-btn").innerHTML = `${lbl} <span class="arrow">▼</span>`;
+    loadCoinLogo(base);
   }
 
   async function loadContracts() {
     state.coinsLoading = true;
-    updateStatusText();
     try {
-      const res = await apiGet("/api/contracts");
-      if (Array.isArray(res.coins) && res.coins.length > 0) {
-        state.coins = res.coins;
-        state.coinsOk = Boolean(res.ok);
-        if (!state.coins.some((c) => c.symbol === state.symbol)) {
-          state.coins.unshift({
-            symbol: state.symbol,
-            label: state.symbol.replace("_USDT", "USDT.P"),
-            base: state.symbol.split("_")[0],
-          });
-        }
+      const data = await apiJson("/api/contracts");
+      if (Array.isArray(data.coins) && data.coins.length > 0) {
+        state.coins = data.coins;
+        state.coinsOk = Boolean(data.ok);
+        updateCoinButtonLabel();
       }
-    } catch (_) {
-      state.coinsOk = false;
-    } finally {
-      state.coinsLoading = false;
-      renderCoinList(document.getElementById("coin-search").value);
-      refreshCoinLogo();
-      updateStatusText();
-    }
+    } catch (_) {}
+    state.coinsLoading = false;
   }
 
-  async function fetchIndicatorSeries(kind, paramsObj) {
-    const q = encodeURIComponent(JSON.stringify(paramsObj || {}));
-    const url = `/api/indicator/${encodeURIComponent(kind)}?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.interval)}&params=${q}`;
-    const res = await apiGet(url);
-    return Array.isArray(res) ? res : [];
-  }
+  async function refreshIndicators() {
+    const sym = state.symbol, iv = state.interval;
+    const key = `${sym}:${iv}`;
+    const overlays = Array.from(state.activeOverlays);
+    const pane = state.pane;
 
-  async function recomputeAllIndicators() {
     const tasks = [];
-    for (const key of state.activeOverlays) {
-      const meta = OVERLAY_MAP[key];
-      if (!meta) continue;
+    for (const oKey of overlays) {
+      const spec = OVERLAY_MAP[oKey];
       tasks.push(
-        fetchIndicatorSeries(meta.kind, state.params[key])
-          .then((series) => { state.indData[key] = series; })
-          .catch(() => {})
+        apiJson(`/api/indicator/${spec.kind}?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(iv)}&params=${encodeURIComponent(JSON.stringify(state.params[oKey]))}`)
+          .then((rows) => ["overlay", oKey, rows])
+          .catch(() => ["overlay", oKey, null])
       );
     }
-    if (state.pane !== "off" && state.pane !== "volume") {
+    if (pane && pane !== "off" && pane !== "volume") {
       tasks.push(
-        fetchIndicatorSeries(state.pane, state.params[state.pane])
-          .then((series) => { state.paneData = series; })
-          .catch(() => {})
+        apiJson(`/api/indicator/${pane}?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(iv)}&params=${encodeURIComponent(JSON.stringify(state.params[pane]))}`)
+          .then((rows) => ["pane", pane, rows])
+          .catch(() => ["pane", pane, null])
       );
-    } else {
-      state.paneData = [];
     }
-    await Promise.all(tasks);
+    const results = await Promise.all(tasks);
+    if (state.dataKey !== key) return;
+    for (const [kind, k, rows] of results) {
+      if (!rows) continue;
+      if (kind === "overlay") state.indData[k] = rows;
+      else if (kind === "pane" && state.pane === k) state.paneData = rows;
+    }
     scheduleSavePrefs();
     requestDraw();
   }
 
-  let loadGen = 0;
-  async function loadInitialData(resetView = true) {
-    const gen = ++loadGen;
-    const key = `${state.symbol}:${state.interval}`;
-    const hasWarmCacheForKey = state.dataKey === key && state.candles.length > 0;
+  async function loadNews() {
+    const sym = state.symbol;
+    try {
+      const payload = await apiJson(`/api/news?symbol=${encodeURIComponent(sym)}`);
+      if (state.symbol !== sym) return;
+      const items = Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : []);
+      state.rawNewsItems = items;
+      if (payload && !Array.isArray(payload) && payload.degraded && items.length === 0) {
+        setStatus(`${sym.replace("_", "")} • ${TF_LABELS[state.interval]} • News feeds temporarily unavailable`);
+      }
+      mapNewsToBars();
+      scheduleSavePrefs();
+      requestDraw();
+    } catch (_) {}
+  }
+
+  async function loadChart(symbol = state.symbol, interval = state.interval, keepView = false) {
+    const seq = ++loadSeq;
+    const prevRightTs = keepView && state.candles.length > 0 && !state.following ? barToTime(state.rightIdx) : null;
+    const prevViewCount = state.viewCount;
+    const prevFollowing = state.following;
+
+    state.symbol = symbol;
+    state.interval = interval;
     state.historyDone = false;
+    state.olderEmptyStepDone = false;
     state.olderBusy = false;
     state.olderRetryAt = 0;
+    state.crosshairIndex = null;
+    state.crosshairActive = false;
+    state.draftPoints = [];
+    state.draftPreviewPoint = null;
+    state.drawCursorPos = null;
+    state.selectedDrawingIdx = null;
+    updateDrawingQuickBar();
+    updateCoinButtonLabel();
+    document.getElementById("tf-btn").innerHTML = `${TF_LABELS[interval]} <span class="arrow">▼</span>`;
 
-    if (!hasWarmCacheForKey) {
+    const hasCachedForTarget = state.dataKey === `${symbol}:${interval}` && state.candles.length > 0;
+    if (!hasCachedForTarget) {
       state.candles = [];
-      state.dataKey = key;
+      state.dataKey = null;
       state.indData = {};
       state.paneData = [];
-    } else if (resetView) {
-      clampView();
+      state.range = null;
+      state.dispRange = null;
+      setStatus(`Loading ${symbol.replace("_", "")} (${TF_LABELS[interval]})…`);
+    } else {
+      setStatus(`Updating ${symbol.replace("_", "")} (${TF_LABELS[interval]})…`);
     }
-
-    document.getElementById("coin-btn").innerHTML = `${(state.coins.find((c) => c.symbol === state.symbol)?.label || state.symbol.replace("_USDT", "USDT.P"))} <span class="arrow">▼</span>`;
-    document.getElementById("tf-btn").innerHTML = `${TF_LABELS[state.interval] || state.interval} <span class="arrow">▼</span>`;
-    refreshCoinLogo();
-    updatePriceHeader();
-    updateStatusText(hasWarmCacheForKey ? "refreshing..." : "loading...");
     requestDraw();
 
     try {
-      const [candlesRes, tickerRes] = await Promise.all([
-        apiGet(`/api/candles?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.interval)}`),
-        apiGet(`/api/ticker?symbol=${encodeURIComponent(state.symbol)}`).catch(() => null),
-      ]);
-      if (gen !== loadGen) return;
+      const rows = await apiJson(`/api/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`);
+      if (seq !== loadSeq) return;
+      const validRows = Array.isArray(rows) ? rows.filter(isValidCandleRow) : [];
+      state.candles = validRows;
+      state.dataKey = `${symbol}:${interval}`;
+      state.viewCount = keepView ? prevViewCount : 80;
 
-      const validCandles = Array.isArray(candlesRes) ? candlesRes.filter(isValidCandleRow) : [];
-      if (validCandles.length > 0 || !hasWarmCacheForKey) {
-        state.candles = mergeCandles(hasWarmCacheForKey ? state.candles : [], validCandles);
-        state.dataKey = key;
-      }
-
-      if (tickerRes && Number.isFinite(Number(tickerRes.price))) {
-        state.lastPrice = Number(tickerRes.price);
-        state.lastTickTime = Date.now();
-        if (state.candles.length > 0) {
-          const last = state.candles[state.candles.length - 1];
-          last.close = state.lastPrice;
-          if (state.lastPrice > last.high) last.high = state.lastPrice;
-          if (state.lastPrice < last.low) last.low = state.lastPrice;
-        }
-      } else if (state.candles.length > 0) {
-        state.lastPrice = state.candles[state.candles.length - 1].close;
-      }
-
-      if (resetView && state.candles.length > 0) {
-        let appliedRestored = false;
-        if (state.restoredView) {
-          const rv = state.restoredView;
-          state.restoredView = null;
-          state.viewCount = Number.isFinite(rv.viewCount) ? rv.viewCount : 80;
-          if (rv.following || !Number.isFinite(rv.rightTs)) {
-            state.rightIdx = state.candles.length - 1 + PAD_BARS;
-            state.following = true;
-          } else {
-            state.rightIdx = timeToBar(rv.rightTs);
-            state.following = false;
-          }
-          if (rv.autoScale === false && Number.isFinite(rv.manLow) && Number.isFinite(rv.manHigh) && rv.manHigh > rv.manLow) {
-            state.autoScale = false;
-            state.manLow = rv.manLow;
-            state.manHigh = rv.manHigh;
-          } else {
-            state.autoScale = true;
-            state.manLow = null;
-            state.manHigh = null;
-          }
-          refreshAutoBtn();
-          appliedRestored = true;
-        }
-        if (!appliedRestored) {
-          state.rightIdx = state.candles.length - 1 + PAD_BARS;
-          state.viewCount = 80;
-          state.following = true;
-          state.autoScale = true;
-          state.manLow = null;
-          state.manHigh = null;
-          refreshAutoBtn();
-        }
+      if (keepView && prevRightTs !== null && !prevFollowing && state.candles.length > 0) {
+        state.rightIdx = timeToBar(prevRightTs);
+        state.following = false;
+      } else {
+        state.rightIdx = Math.max(0, state.candles.length - 1 + PAD_BARS);
+        state.following = true;
       }
       clampView();
-      updatePriceHeader();
-      updateStatusText();
-      requestDraw();
-      scheduleSavePrefs();
 
-      await recomputeAllIndicators();
-      if (gen !== loadGen) return;
-      loadNewsForSymbol();
-    } catch (err) {
-      if (gen !== loadGen) return;
-      if (!hasWarmCacheForKey) {
-        updateStatusText("load error");
-      } else {
-        updateStatusText("showing cached data");
+      if (state.candles.length > 0) {
+        const last = state.candles[state.candles.length - 1];
+        state.lastPrice = last.close;
+        state.lastTickTime = last.time;
+        updateHeaderPrice(last.close, null);
       }
+      setStatus(`${symbol.replace("_", "")} • ${TF_LABELS[interval]} • ${state.candles.length} bars`);
+      scheduleSavePrefs();
+      requestDraw();
+      refreshIndicators();
+      loadNews();
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      setStatus(`Failed to load ${symbol}: ${err.message}`);
     }
   }
 
   async function requestOlderHistory() {
-    if (state.olderBusy || state.historyDone || state.candles.length === 0) return;
+    if (state.historyDone || state.olderBusy || state.candles.length === 0) return;
     if (Date.now() < state.olderRetryAt) return;
+    if (state.candles.length >= MAX_CANDLES) {
+      state.historyDone = true;
+      return;
+    }
     state.olderBusy = true;
-    const tfSec = INTERVAL_SECONDS[state.interval] || 900;
-    const earliest = state.candles[0].time;
-    const endTs = earliest - 1;
-    const startTs = Math.max(0, earliest - 1500 * tfSec);
-    const reqKey = `${state.symbol}:${state.interval}`;
+    const sym = state.symbol, iv = state.interval;
+    const key = `${sym}:${iv}`;
+    const oldest = state.candles[0].time;
+    const endTs = oldest - 1;
+    const sec = INTERVAL_SECONDS[iv];
+    const startTs = Math.max(0, endTs - 1999 * sec);
+
     try {
-      const older = await apiGet(
-        `/api/candles?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.interval)}&start=${startTs}&end=${endTs}`
-      );
-      if (state.dataKey !== reqKey) return;
-      if (!Array.isArray(older) || older.length === 0) {
-        state.historyDone = true;
-        state.olderRetryAt = Date.now() + 30000;
-      } else {
-        const beforeLen = state.candles.length;
-        const merged = mergeCandles(older, state.candles);
-        const added = merged.length - beforeLen;
-        if (added <= 0) {
-          state.historyDone = true;
-          state.olderRetryAt = Date.now() + 30000;
+      const older = await apiJson(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(iv)}&start=${startTs}&end=${endTs}`);
+      if (state.dataKey !== key) return;
+      const validOlder = Array.isArray(older) ? older.filter(isValidCandleRow) : [];
+      if (validOlder.length === 0) {
+        if (!state.olderEmptyStepDone) {
+          state.olderEmptyStepDone = true;
+          state.olderRetryAt = Date.now() + 1000;
         } else {
-          state.candles = merged;
-          state.rightIdx += added;
-          state.olderRetryAt = 0;
+          state.historyDone = true;
+        }
+      } else {
+        state.olderEmptyStepDone = false;
+        const existingTimes = new Set(state.candles.map((c) => c.time));
+        const prepended = validOlder.filter((c) => !existingTimes.has(c.time));
+        if (prepended.length === 0) {
+          state.historyDone = true;
+        } else {
+          state.candles = prepended.concat(state.candles);
+          state.rightIdx += prepended.length;
+          if (state.crosshairIndex !== null) state.crosshairIndex += prepended.length;
+          clampView();
+          setStatus(`${sym.replace("_", "")} • ${TF_LABELS[iv]} • ${state.candles.length} bars`);
+          requestDraw();
+          refreshIndicators();
         }
       }
-      clampView();
-      updateStatusText();
-      requestDraw();
-      scheduleSavePrefs();
     } catch (_) {
-      state.olderRetryAt = Date.now() + 8000;
+      state.olderRetryAt = Date.now() + 3000;
     } finally {
       state.olderBusy = false;
     }
   }
 
-  let newsGen = 0;
-  async function loadNewsForSymbol() {
-    const gen = ++newsGen;
-    const sym = state.symbol;
+  async function liveTick() {
+    if (state.candles.length === 0 || !state.dataKey) return;
+    const sym = state.symbol, iv = state.interval;
+    const key = `${sym}:${iv}`;
+    const sec = INTERVAL_SECONDS[iv];
+    let price = null, rate = null;
+
     try {
-      const res = await apiGet(`/api/news?symbol=${encodeURIComponent(sym)}`);
-      if (gen !== newsGen || state.symbol !== sym) return;
-      state.rawNewsItems = Array.isArray(res.items) ? res.items : [];
-      mapNewsToBars();
-      scheduleSavePrefs();
-      requestDraw();
+      const t = await apiJson(`/api/ticker?symbol=${encodeURIComponent(sym)}`);
+      price = Number(t.price);
+      rate = t.rate !== null && t.rate !== undefined ? Number(t.rate) : null;
+      state.tickFails = 0;
     } catch (_) {
-      if (gen !== newsGen || state.symbol !== sym) return;
-      state.rawNewsItems = [];
-      state.newsItems = [];
-      state.newsMarkers = [];
-      requestDraw();
+      state.tickFails += 1;
     }
+
+    if (!Number.isFinite(price)) {
+      if (state.tickFails >= 2) {
+        try {
+          const recent = await apiJson(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(iv)}`);
+          if (state.dataKey === key && Array.isArray(recent) && recent.length > 0) {
+            const lastRow = recent[recent.length - 1];
+            if (isValidCandleRow(lastRow)) {
+              price = lastRow.close;
+              state.tickFails = 0;
+            }
+          }
+        } catch (_) {}
+      }
+      if (!Number.isFinite(price)) return;
+    }
+
+    if (state.dataKey !== key) return;
+    state.lastPrice = price;
+    updateHeaderPrice(price, rate);
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const bucket = iv === "Month1"
+      ? (() => { const d = new Date(nowSec * 1000); return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000); })()
+      : Math.floor(nowSec / sec) * sec;
+
+    const last = state.candles[state.candles.length - 1];
+    if (bucket > last.time) {
+      state.candles.push({ time: bucket, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, volume: 0 });
+      if (state.following) {
+        state.rightIdx = state.candles.length - 1 + PAD_BARS;
+        clampView();
+      }
+      refreshIndicators();
+    } else {
+      last.close = price;
+      if (price > last.high) last.high = price;
+      if (price < last.low) last.low = price;
+    }
+    scheduleSavePrefs();
+    requestDraw();
   }
 
+  setInterval(liveTick, 1000);
+  setInterval(() => {
+    if (state.candles.length > 0) refreshIndicators();
+  }, 15000);
+  setInterval(() => {
+    if (state.newsEnabled) loadNews();
+  }, 120000);
+
   // =====================================================================
-  // 8B. CoinGecko Mid/Low-Cap OI Conviction Ranking Panel (Non-Blocking)
+  // 10. Super Coin OI Conviction Button, Glow & Fixed Bottom-Right Table
   // =====================================================================
   const superCoinDotBtn = document.getElementById("super-coin-dot");
-  const superCoinCard = document.getElementById("super-coin-card");
-  const superCoinTitleEl = document.getElementById("super-coin-title");
-  const superCoinMetaEl = document.getElementById("super-coin-meta");
+  const superCoinCard = document.getElementById("super-coin-table-card");
   const superCoinTbody = document.getElementById("super-coin-tbody");
+  const superCoinMeta = document.getElementById("super-coin-meta");
 
   function positionSuperCoinTable(g = null) {
-    if (!superCoinCard) return;
+    if (!superCoinCard || superCoinCard.classList.contains("hidden")) return;
     const geom = g || getGeometry();
     const s = state.uiScale;
-    const rightOffset = Math.max(8, Math.round(geom.axisW + 6 * s));
-    const bottomOffset = geom.paneOn
-      ? Math.max(8, Math.round(geom.H - geom.paneTop + 6 * s))
-      : Math.max(8, Math.round(geom.H - geom.priceBottom + 6 * s));
-    const maxW = Math.max(150, Math.round(geom.W - rightOffset - 12));
-    const cardW = Math.min(Math.round(272 * s), maxW);
-
+    const rightOffset = Math.max(8, Math.round(geom.axisW + 8 * s));
+    let bottomOffset = Math.round(28 * s);
+    if (geom.paneOn) {
+      const lowerPaneHeight = Math.max(0, geom.H - geom.paneTop);
+      bottomOffset = Math.round(lowerPaneHeight + 8 * s);
+    }
     superCoinCard.style.right = `${rightOffset}px`;
     superCoinCard.style.bottom = `${bottomOffset}px`;
-    superCoinCard.style.width = `${cardW}px`;
-    superCoinCard.style.maxWidth = `${maxW}px`;
   }
 
   function triggerSuperCoinGlow(durationMs = 4500) {
-    state.superCoinGlowUntil = Math.max(state.superCoinGlowUntil, Date.now() + durationMs);
+    state.superCoinGlowUntil = Date.now() + durationMs;
     syncSuperCoinUi();
   }
 
-  function formatPctSigned(val) {
+  function formatCompactPct(val) {
     const n = Number(val);
     if (!Number.isFinite(n)) return "--";
-    const sign = n > 0 ? "+" : "";
-    return `${sign}${n.toFixed(1)}%`;
+    return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
   }
 
-  function renderSuperCoinRows() {
+  function renderSuperCoinRows(coins) {
     if (!superCoinTbody) return;
-    const coins = Array.isArray(state.superCoinCoins) ? state.superCoinCoins : [];
-    superCoinTbody.innerHTML = "";
-
-    if (coins.length === 0) {
-      const tr = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 4;
-      td.className = "super-coin-empty";
-      td.textContent = state.superCoinStale ? "Syncing OI ranking..." : "No mid/low-cap OI movers";
-      tr.appendChild(td);
-      superCoinTbody.appendChild(tr);
+    if (!Array.isArray(coins) || coins.length === 0) {
+      superCoinTbody.innerHTML = '<tr><td colspan="4" class="super-coin-empty">No Super Coins right now</td></tr>';
       return;
     }
-
-    for (const row of coins) {
-      const tr = document.createElement("tr");
-      const sym = String(row.symbol || "").toUpperCase();
-      const mexcSym = String(row.mexc_symbol || `${sym}_USDT`);
-      const chgVal = row.change_1h !== null && row.change_1h !== undefined && Number.isFinite(Number(row.change_1h)) && Math.abs(Number(row.change_1h)) >= 1.9
-        ? Number(row.change_1h)
-        : (row.change_4h !== null && row.change_4h !== undefined && Number.isFinite(Number(row.change_4h)) && Math.abs(Number(row.change_4h)) >= 1.9
-          ? Number(row.change_4h)
-          : (row.change_24h !== null && row.change_24h !== undefined && Number.isFinite(Number(row.change_24h))
-            ? Number(row.change_24h)
-            : (row.change_4h ?? row.change_1h)));
-
-      const tdRank = document.createElement("td");
-      tdRank.className = "super-coin-rank";
-      tdRank.textContent = `#${row.rank}`;
-
-      const tdSym = document.createElement("td");
-      tdSym.className = "super-coin-sym";
-      tdSym.textContent = sym;
-      tdSym.title = `${row.name || sym} • ${row.classification || row.label || "OI Conviction"}`;
-
-      const tdOi = document.createElement("td");
-      tdOi.className = "super-coin-oi";
-      tdOi.textContent = formatPctSigned(row.oi_change_24h_pct);
-
-      const tdChg = document.createElement("td");
-      tdChg.className = "super-coin-chg";
-      if (Number(chgVal) < 0) tdChg.style.color = RED;
-      else tdChg.style.color = GREEN;
-      tdChg.textContent = formatPctSigned(chgVal);
-
-      tr.appendChild(tdRank);
-      tr.appendChild(tdSym);
-      tr.appendChild(tdOi);
-      tr.appendChild(tdChg);
-
-      tr.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (mexcSym && mexcSym !== state.symbol) {
-          state.symbol = mexcSym;
-          loadInitialData(true);
-        }
-      });
-
-      superCoinTbody.appendChild(tr);
-    }
+    superCoinTbody.innerHTML = coins.map((c) => {
+      const rank = Number(c.rank) || 0;
+      const sym = String(c.symbol || "?").replace(/</g, "&lt;");
+      const oiTxt = formatCompactPct(c.oi_change_24h_pct);
+      const chgTxt = formatCompactPct(c.change_24h);
+      return `<tr>
+        <td class="super-coin-rank">#${rank}</td>
+        <td class="super-coin-sym">${sym}</td>
+        <td class="super-coin-oi">${oiTxt}</td>
+        <td class="super-coin-chg">${chgTxt}</td>
+      </tr>`;
+    }).join("");
   }
 
   function syncSuperCoinUi() {
-    const glowing = Date.now() < state.superCoinGlowUntil;
+    const now = Date.now();
+    const isGlowing = now < state.superCoinGlowUntil;
     if (superCoinDotBtn) {
       superCoinDotBtn.classList.toggle("active", state.superCoinOpen);
-      superCoinDotBtn.classList.toggle("glow-yellow", glowing);
-      superCoinDotBtn.title = glowing
-        ? "OI Conviction ranking updated — click to toggle table"
-        : (state.superCoinOpen ? "Hide Mid/Low-Cap OI Conviction table" : "Show Mid/Low-Cap OI Conviction table");
+      superCoinDotBtn.classList.toggle("glow-yellow", isGlowing);
     }
     if (superCoinCard) {
       superCoinCard.classList.toggle("hidden", !state.superCoinOpen);
@@ -2373,272 +2831,318 @@
         positionSuperCoinTable();
       }
     }
-    if (superCoinTitleEl) {
-      superCoinTitleEl.textContent = "Mid/Low-Cap OI Conviction";
+    if (superCoinMeta) {
+      const cnt = state.superCoinCoins.length;
+      const iso = state.superCoinUpdatedIso || "";
+      const tag = state.superCoinStale ? " · cached" : "";
+      superCoinMeta.textContent = iso ? `${cnt} · ${iso}${tag}` : `${cnt} coins`;
     }
-    if (superCoinMetaEl) {
-      const parts = [];
-      if (state.superCoinUpdatedIso) parts.push(state.superCoinUpdatedIso);
-      if (state.superCoinStale) parts.push("stale");
-      superCoinMetaEl.textContent = parts.join(" • ") || "live";
-    }
-    renderSuperCoinRows();
   }
 
-  async function pollSuperCoins(force = false) {
-    const nowMs = Date.now();
-    if (!force && nowMs - state.superCoinLastFetchMs < 15000) return;
-    state.superCoinLastFetchMs = nowMs;
+  async function pollSuperCoins() {
+    // Strictly client-throttled polling so CoinGecko API rate limits are never exceeded
+    const now = Date.now();
+    if (now - state.superCoinLastFetchMs < 14000) return;
+    state.superCoinLastFetchMs = now;
     try {
-      const res = await apiGet("/api/super-coins");
-      if (!res || typeof res !== "object") return;
-      const nextCoins = Array.isArray(res.coins) ? res.coins : [];
-      const nextVer = String(res.version || "");
-      const rankingChanged =
-        (nextVer && state.superCoinVersion && nextVer !== state.superCoinVersion && nextCoins.length > 0) ||
-        (!state.superCoinVersion && nextCoins.length > 0 && Number(res.updated_at || 0) > state.superCoinUpdatedAt);
+      const data = await apiJson("/api/super-coins");
+      if (!data || typeof data !== "object") return;
+      const nextCoins = Array.isArray(data.coins) ? data.coins : [];
+      const nextVersion = String(data.version || "");
+      const hasChanged = state.superCoinVersion !== null && nextVersion && nextVersion !== state.superCoinVersion;
 
+      state.superCoinVersion = nextVersion || state.superCoinVersion;
+      state.superCoinUpdatedAt = Number(data.updated_at) || Math.floor(Date.now() / 1000);
+      state.superCoinUpdatedIso = String(data.updated_iso || "");
+      state.superCoinStale = Boolean(data.stale);
       state.superCoinCoins = nextCoins;
-      state.superCoinVersion = nextVer || state.superCoinVersion;
-      state.superCoinUpdatedAt = Number(res.updated_at || state.superCoinUpdatedAt || 0);
-      state.superCoinUpdatedIso = String(res.updated_iso || state.superCoinUpdatedIso || "");
-      state.superCoinStale = Boolean(res.stale);
 
-      if (rankingChanged) {
-        state.superCoinGlowUntil = Date.now() + 4500;
+      renderSuperCoinRows(nextCoins);
+      if (hasChanged) {
+        triggerSuperCoinGlow(4500);
+      } else {
+        syncSuperCoinUi();
       }
-      syncSuperCoinUi();
     } catch (_) {
       syncSuperCoinUi();
     }
   }
 
-  if (superCoinDotBtn) {
-    superCoinDotBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeAllPopups("super-coin");
-      state.superCoinOpen = !state.superCoinOpen;
+  function toggleSuperCoinTable() {
+    state.superCoinOpen = !state.superCoinOpen;
+    if (state.superCoinOpen) {
       state.superCoinGlowUntil = 0;
-      syncSuperCoinUi();
-      scheduleSavePrefs();
-      if (state.superCoinOpen) {
-        pollSuperCoins(true);
-      }
-    });
+      renderSuperCoinRows(state.superCoinCoins);
+      pollSuperCoins();
+    }
+    syncSuperCoinUi();
+    scheduleSavePrefs();
   }
 
+  // 1-second tick loop to keep glow timing, countdown/status & cached poll cadence responsive
   setInterval(() => {
-    if (Date.now() >= state.superCoinGlowUntil && superCoinDotBtn?.classList.contains("glow-yellow")) {
-      syncSuperCoinUi();
+    if (state.superCoinGlowUntil > 0 && Date.now() >= state.superCoinGlowUntil) {
+      state.superCoinGlowUntil = 0;
     }
-  }, 500);
-
-  setInterval(() => {
-    pollSuperCoins(false);
-  }, 30000);
-
-  setTimeout(() => {
-    pollSuperCoins(true);
-  }, 600);
-
-  async function fastTick() {
-    if (document.hidden) return;
-    const sym = state.symbol;
-    try {
-      const t = await apiGet(`/api/ticker?symbol=${encodeURIComponent(sym)}`);
-      if (state.symbol !== sym) return;
-      state.tickFails = 0;
-      const price = Number(t.price);
-      if (!Number.isFinite(price)) return;
-      state.lastPrice = price;
-      state.lastTickTime = Date.now();
-      if (state.candles.length > 0) {
-        const tfSec = INTERVAL_SECONDS[state.interval] || 900;
-        const nowSec = Math.floor(Date.now() / 1000);
-        const bucketStart = Math.floor(nowSec / tfSec) * tfSec;
-        const last = state.candles[state.candles.length - 1];
-        if (bucketStart > last.time) {
-          state.candles.push({ time: bucketStart, open: price, high: price, low: price, close: price, volume: 0 });
-          if (state.candles.length > MAX_CANDLES) {
-            state.candles.shift();
-            state.rightIdx = Math.max(0, state.rightIdx - 1);
-          }
-          if (state.following) state.rightIdx = state.candles.length - 1 + PAD_BARS;
-        } else {
-          last.close = price;
-          if (price > last.high) last.high = price;
-          if (price < last.low) last.low = price;
-        }
-      }
-      updatePriceHeader();
-      requestDraw();
-    } catch (_) {
-      state.tickFails++;
-    }
-  }
-
-  setInterval(fastTick, 1500);
-
-  setInterval(() => {
-    if (document.hidden || state.candles.length === 0) return;
-    const sym = state.symbol, iv = state.interval, key = `${sym}:${iv}`;
-    apiGet(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(iv)}`)
-      .then((rows) => {
-        if (state.symbol !== sym || state.interval !== iv || !Array.isArray(rows) || rows.length === 0) return;
-        const prevLen = state.candles.length;
-        state.candles = mergeCandles(state.candles, rows.filter(isValidCandleRow));
-        state.dataKey = key;
-        const added = Math.max(0, state.candles.length - prevLen);
-        if (state.following) state.rightIdx = state.candles.length - 1 + PAD_BARS;
-        else if (added > 0) state.rightIdx += added;
-        if (state.lastPrice !== null && state.candles.length > 0) {
-          const last = state.candles[state.candles.length - 1];
-          last.close = state.lastPrice;
-          if (state.lastPrice > last.high) last.high = state.lastPrice;
-          if (state.lastPrice < last.low) last.low = state.lastPrice;
-        }
-        clampView();
-        recomputeAllIndicators();
-        updateStatusText();
-        requestDraw();
-        scheduleSavePrefs();
-      })
-      .catch(() => {});
-  }, 15000);
-
-  setInterval(() => {
-    if (!document.hidden && state.lastPrice !== null && Number.isFinite(state.lastPrice)) {
-      requestDraw();
+    syncSuperCoinUi();
+    if (Date.now() - state.superCoinLastFetchMs >= 15000) {
+      pollSuperCoins();
     }
   }, 1000);
 
   // =====================================================================
-  // 9. Popup / Modal Management & Drawing Toolbar
+  // 11. Modals, Dropdowns, Indicators, Drawings & News UI
   // =====================================================================
-  const tfMenu = document.getElementById("tf-menu");
-  const bgPanel = document.getElementById("bg-panel");
-  const coinModal = document.getElementById("coin-modal");
-  const indModal = document.getElementById("ind-modal");
-  const drawModal = document.getElementById("draw-modal");
-  const indSettingsModal = document.getElementById("ind-settings-modal");
-  const drawSettingsModal = document.getElementById("draw-settings-modal");
-  const newsModal = document.getElementById("news-modal");
-  const drawQuickBar = document.getElementById("draw-quick-bar");
-
-  function closeAllPopups(except = null) {
-    if (except !== "tf") tfMenu.classList.add("hidden");
-    if (except !== "bg") bgPanel.classList.add("hidden");
-    if (except !== "coin") coinModal.classList.add("hidden");
-    if (except !== "ind") indModal.classList.add("hidden");
-    if (except !== "draw") drawModal.classList.add("hidden");
-    if (except !== "ind-settings") indSettingsModal.classList.add("hidden");
-    if (except !== "draw-settings") drawSettingsModal.classList.add("hidden");
-    if (except !== "news-modal") newsModal.classList.add("hidden");
+  function closeAllPopups(exceptId = null) {
+    document.getElementById("tf-menu").classList.add("hidden");
+    if (exceptId !== "bg-panel") document.getElementById("bg-panel").classList.add("hidden");
+    for (const id of ["coin-modal", "ind-modal", "ind-settings-modal", "draw-modal", "draw-settings-modal", "news-modal"]) {
+      if (id !== exceptId) document.getElementById(id).classList.add("hidden");
+    }
   }
 
-  document.getElementById("tf-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const wasHidden = tfMenu.classList.contains("hidden");
-    closeAllPopups("tf");
-    tfMenu.classList.toggle("hidden", !wasHidden);
+  document.querySelectorAll("[data-close]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById(btn.getAttribute("data-close")).classList.add("hidden");
+    });
   });
 
+  document.querySelectorAll(".modal").forEach((modal) => {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.add("hidden");
+    });
+  });
+
+  const tfMenu = document.getElementById("tf-menu");
   for (const [label, iv] of TIMEFRAMES) {
     const b = document.createElement("button");
     b.textContent = label;
     b.dataset.iv = iv;
     b.addEventListener("click", () => {
       tfMenu.classList.add("hidden");
-      if (state.interval !== iv) {
-        state.interval = iv;
-        refreshTfMenuActive();
-        loadInitialData(true);
+      if (iv !== state.interval) {
+        loadChart(state.symbol, iv, true);
       }
     });
     tfMenu.appendChild(b);
   }
-  function refreshTfMenuActive() {
-    for (const b of tfMenu.querySelectorAll("button")) {
-      b.classList.toggle("active", b.dataset.iv === state.interval);
+  document.getElementById("tf-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wasHidden = tfMenu.classList.contains("hidden");
+    closeAllPopups();
+    if (wasHidden) {
+      tfMenu.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.iv === state.interval));
+      tfMenu.classList.remove("hidden");
     }
+  });
+
+  document.getElementById("auto-btn").addEventListener("click", () => {
+    closeAllPopups();
+    setAutoScale(true);
+  });
+
+  const newsBtn = document.getElementById("news-btn");
+  function refreshNewsBtn() {
+    newsBtn.className = state.newsEnabled ? "btn-primary" : "btn-panel";
   }
-  refreshTfMenuActive();
+  newsBtn.addEventListener("click", () => {
+    closeAllPopups();
+    state.newsEnabled = !state.newsEnabled;
+    refreshNewsBtn();
+    if (state.newsEnabled && state.rawNewsItems.length === 0) loadNews();
+    else mapNewsToBars();
+    scheduleSavePrefs();
+    requestDraw();
+  });
 
-  const coinSearchInput = document.getElementById("coin-search");
-  const coinListEl = document.getElementById("coin-list");
+  function openNewsModal(item) {
+    closeAllPopups("news-modal");
+    const sent = String(item.sentiment || "NEUTRAL").toUpperCase();
+    const pill = document.getElementById("news-badge-pill");
+    pill.textContent = sent;
+    pill.style.background = sent === "BULLISH" ? GREEN : (sent === "BEARISH" || sent === "HIGH IMPACT") ? RED : THEME.muted;
+    document.getElementById("news-modal-title").textContent = item.source || "Market News";
+    const localPhStr = Number.isFinite(item.timestamp) ? formatUtc8Full(item.timestamp) : "";
+    const timeDisplay = localPhStr ? `${localPhStr} (${item.time_str || ""})` : (item.time_str || "");
+    document.getElementById("news-meta-text").textContent = `${item.source || ""} • ${timeDisplay}`;
+    document.getElementById("news-headline").textContent = item.title || "";
+    document.getElementById("news-details-text").textContent = item.details || "";
+    const mediaBox = document.getElementById("news-media-box");
+    mediaBox.innerHTML = "";
+    if (item.image_url) {
+      const img = document.createElement("img");
+      img.src = item.image_url;
+      img.onerror = () => { mediaBox.textContent = item.badge || "NEWS"; };
+      mediaBox.appendChild(img);
+    } else {
+      mediaBox.textContent = item.badge || "NEWS";
+    }
+    document.getElementById("news-modal").classList.remove("hidden");
+  }
 
-  function renderCoinList(filterText = "") {
-    const q = filterText.trim().toUpperCase();
-    coinListEl.innerHTML = "";
-    const filtered = state.coins.filter((c) => !q || c.label.toUpperCase().includes(q) || c.symbol.toUpperCase().includes(q));
-    for (const c of filtered) {
+  document.getElementById("coin-btn").addEventListener("click", () => {
+    closeAllPopups("coin-modal");
+    const inp = document.getElementById("coin-search");
+    inp.value = "";
+    renderCoinList("");
+    document.getElementById("coin-modal").classList.remove("hidden");
+    setTimeout(() => inp.focus(), 50);
+  });
+  document.getElementById("coin-search").addEventListener("input", (e) => renderCoinList(e.target.value));
+
+  function renderCoinList(query) {
+    const q = (query || "").trim().toUpperCase();
+    const box = document.getElementById("coin-results");
+    box.innerHTML = "";
+    if (state.coinsLoading && !state.coinsOk) {
+      const d = document.createElement("div");
+      d.className = "muted-lbl";
+      d.style.padding = "12px";
+      d.textContent = "Loading MEXC futures symbols…";
+      box.appendChild(d);
+      return;
+    }
+    const matches = state.coins.filter((c) => !q || c.label.toUpperCase().includes(q) || c.symbol.toUpperCase().includes(q));
+    if (matches.length === 0) {
+      const d = document.createElement("div");
+      d.className = "muted-lbl";
+      d.style.padding = "12px";
+      d.textContent = "No matching markets";
+      box.appendChild(d);
+      return;
+    }
+    for (const c of matches.slice(0, 250)) {
       const b = document.createElement("button");
       b.className = "coin-row";
       b.textContent = c.label;
       b.addEventListener("click", () => {
-        coinModal.classList.add("hidden");
-        if (state.symbol !== c.symbol) {
-          state.symbol = c.symbol;
-          loadInitialData(true);
-        }
+        document.getElementById("coin-modal").classList.add("hidden");
+        loadChart(c.symbol, state.interval, false);
       });
-      coinListEl.appendChild(b);
+      box.appendChild(b);
     }
   }
 
-  document.getElementById("coin-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeAllPopups("coin");
-    coinSearchInput.value = "";
-    renderCoinList("");
-    coinModal.classList.remove("hidden");
-    coinSearchInput.focus();
+  let settingsTarget = null;
+  function openIndicatorSettings(isOverlay, key) {
+    const kind = isOverlay ? OVERLAY_MAP[key].kind : key;
+    const specs = isOverlay ? (OVERLAY_SPECS[kind] || []) : (PANE_DEFS[kind]?.params || []);
+    const defaults = isOverlay ? OVERLAY_MAP[key].defaults : (PANE_DEFS[kind]?.defaults || {});
+    settingsTarget = { isOverlay, key, kind, specs, defaults };
+
+    document.getElementById("ind-set-title").textContent = `${isOverlay ? overlayLabel(key, state.params[key]) : paneLabel(key, state.params[key])} Settings`;
+    const body = document.getElementById("ind-set-body");
+    body.innerHTML = "";
+    const cur = state.params[key] || {};
+
+    for (const [pName, pLabel, pType, lo, hi] of specs) {
+      const row = document.createElement("div");
+      row.className = "param-row";
+      const lbl = document.createElement("span");
+      lbl.textContent = pLabel;
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.dataset.param = pName;
+      inp.dataset.ptype = pType;
+      inp.dataset.lo = lo;
+      inp.dataset.hi = hi;
+      inp.step = pType === "int" ? "1" : "0.05";
+      inp.value = cur[pName] !== undefined ? cur[pName] : defaults[pName];
+      row.append(lbl, inp);
+      body.appendChild(row);
+    }
+
+    if (isOverlay && !NO_COLOR_KINDS.has(kind)) {
+      const cTitle = document.createElement("div");
+      cTitle.className = "muted-lbl";
+      cTitle.textContent = "Line color";
+      const grid = document.createElement("div");
+      grid.className = "swatch-row-10";
+      grid.dataset.selectedColor = state.colors[key];
+      for (const hex of SWATCHES) {
+        const sb = document.createElement("button");
+        sb.className = "swatch-btn";
+        sb.style.background = hex;
+        sb.textContent = grid.dataset.selectedColor.toLowerCase() === hex.toLowerCase() ? "✓" : "";
+        sb.addEventListener("click", () => {
+          grid.dataset.selectedColor = hex;
+          grid.querySelectorAll("button").forEach((x) => { x.textContent = ""; });
+          sb.textContent = "✓";
+        });
+        grid.appendChild(sb);
+      }
+      body.append(cTitle, grid);
+    }
+
+    document.getElementById("ind-settings-modal").classList.remove("hidden");
+  }
+
+  document.getElementById("ind-set-reset").addEventListener("click", () => {
+    if (!settingsTarget) return;
+    const { isOverlay, key, kind, defaults } = settingsTarget;
+    document.querySelectorAll("#ind-set-body input[data-param]").forEach((inp) => {
+      inp.value = defaults[inp.dataset.param];
+    });
+    const swGrid = document.querySelector("#ind-set-body .swatch-row-10");
+    if (swGrid && isOverlay && !NO_COLOR_KINDS.has(kind)) {
+      const defCol = OVERLAY_MAP[key].color;
+      swGrid.dataset.selectedColor = defCol;
+      swGrid.querySelectorAll("button").forEach((b) => {
+        b.textContent = b.style.backgroundColor && rgbHexMatch(b.style.backgroundColor, defCol) ? "✓" : "";
+      });
+    }
   });
-  document.getElementById("coin-close").addEventListener("click", () => coinModal.classList.add("hidden"));
-  coinSearchInput.addEventListener("input", () => renderCoinList(coinSearchInput.value));
 
-  let editingOverlayKey = null;
-  let editingPaneKey = null;
-  let tempColor = null;
-
-  function buildSwatchRow(container, colors, onPick, showNone = false) {
-    container.innerHTML = "";
-    for (const col of colors) {
-      const b = document.createElement("button");
-      b.className = "swatch-btn";
-      b.style.background = col;
-      b.dataset.col = col;
-      b.addEventListener("click", () => onPick(col));
-      container.appendChild(b);
-    }
-    if (showNone) {
-      const b = document.createElement("button");
-      b.className = "swatch-btn";
-      b.style.background = "#2a2e39";
-      b.textContent = "✕";
-      b.dataset.col = "";
-      b.addEventListener("click", () => onPick(null));
-      container.appendChild(b);
-    }
+  function rgbHexMatch(rgbStr, hex) {
+    const [r, g, b] = hexToRgb(hex);
+    const target = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+    return rgbStr === target;
   }
 
-  function highlightSwatch(container, activeCol) {
-    for (const b of container.querySelectorAll("button")) {
-      const match = activeCol && b.dataset.col && b.dataset.col.toLowerCase() === activeCol.toLowerCase();
-      b.textContent = match ? "✓" : (b.dataset.col === "" ? "✕" : "");
-    }
-  }
+  document.getElementById("ind-set-cancel").addEventListener("click", () => {
+    document.getElementById("ind-settings-modal").classList.add("hidden");
+  });
 
-  const indOverlayGrid = document.getElementById("ind-overlay-grid");
-  const indPaneGrid = document.getElementById("ind-pane-grid");
+  document.getElementById("ind-set-apply").addEventListener("click", () => {
+    if (!settingsTarget) return;
+    const { isOverlay, key, kind, specs, defaults } = settingsTarget;
+    const nextP = {};
+    for (const [pName, _l, pType, lo, hi] of specs) {
+      const inp = document.querySelector(`#ind-set-body input[data-param="${pName}"]`);
+      let val = parseFloat(inp ? inp.value : defaults[pName]);
+      if (!Number.isFinite(val)) val = defaults[pName];
+      val = clamp(val, lo, hi);
+      nextP[pName] = pType === "int" ? Math.round(val) : val;
+    }
+    if (nextP.fast !== undefined && nextP.slow !== undefined && nextP.fast >= nextP.slow) {
+      if (nextP.fast >= 500) nextP.fast = 499;
+      nextP.slow = Math.min(500, nextP.fast + 1);
+    }
+    state.params[key] = nextP;
+
+    const swGrid = document.querySelector("#ind-set-body .swatch-row-10");
+    if (swGrid && isOverlay && !NO_COLOR_KINDS.has(kind) && swGrid.dataset.selectedColor) {
+      state.colors[key] = swGrid.dataset.selectedColor;
+    }
+    if (isOverlay) {
+      state.activeOverlays.add(key);
+    } else {
+      state.pane = key;
+    }
+    document.getElementById("ind-settings-modal").classList.add("hidden");
+    renderIndicatorModal();
+    scheduleSavePrefs();
+    requestDraw();
+    refreshIndicators();
+  });
 
   function renderIndicatorModal() {
-    indOverlayGrid.innerHTML = "";
+    const oGrid = document.getElementById("overlay-grid");
+    oGrid.innerHTML = "";
     for (const [key, kind] of OVERLAYS) {
       const active = state.activeOverlays.has(key);
       const tile = document.createElement("div");
-      tile.className = "ind-tile" + (active ? " active" : "");
-
+      tile.className = `ind-tile${active ? " active" : ""}`;
       const mainBtn = document.createElement("button");
       mainBtn.className = "ind-tile-main";
       mainBtn.textContent = overlayLabel(key, state.params[key]);
@@ -2646,929 +3150,405 @@
         if (state.activeOverlays.has(key)) {
           state.activeOverlays.delete(key);
           delete state.indData[key];
-          renderIndicatorModal();
-          scheduleSavePrefs();
-          requestDraw();
         } else {
           state.activeOverlays.add(key);
-          renderIndicatorModal();
-          scheduleSavePrefs();
-          const meta = OVERLAY_MAP[key];
-          fetchIndicatorSeries(meta.kind, state.params[key])
-            .then((series) => {
-              state.indData[key] = series;
-              scheduleSavePrefs();
-              requestDraw();
-            })
-            .catch(() => {});
+          refreshIndicators();
         }
-      });
-
-      const editBtn = document.createElement("button");
-      editBtn.className = "ind-tile-edit";
-      editBtn.textContent = "Edit";
-      editBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openOverlaySettings(key, kind);
-      });
-
-      tile.appendChild(mainBtn);
-      tile.appendChild(editBtn);
-      indOverlayGrid.appendChild(tile);
-    }
-
-    indPaneGrid.innerHTML = "";
-    for (const key of PANE_ORDER) {
-      const active = state.pane === key;
-      const hasParams = key !== "off" && key !== "volume" && (PANE_DEFS[key]?.params?.length || 0) > 0;
-      const tile = document.createElement("div");
-      tile.className = "ind-tile" + (active ? " active" : "");
-
-      const mainBtn = document.createElement("button");
-      mainBtn.className = "ind-tile-main";
-      mainBtn.textContent = paneLabel(key, state.params[key] || {});
-      mainBtn.addEventListener("click", async () => {
-        state.pane = key;
         renderIndicatorModal();
         scheduleSavePrefs();
-        if (key === "off" || key === "volume") {
-          state.paneData = [];
-          requestDraw();
-        } else {
-          try {
-            state.paneData = await fetchIndicatorSeries(key, state.params[key]);
-          } catch (_) {}
-          scheduleSavePrefs();
-          requestDraw();
-        }
+        requestDraw();
       });
-
       tile.appendChild(mainBtn);
-      if (hasParams) {
+      if (OVERLAY_SPECS[kind]?.length > 0 || !NO_COLOR_KINDS.has(kind)) {
         const editBtn = document.createElement("button");
         editBtn.className = "ind-tile-edit";
         editBtn.textContent = "Edit";
         editBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          openPaneSettings(key);
+          openIndicatorSettings(true, key);
         });
         tile.appendChild(editBtn);
       }
-      indPaneGrid.appendChild(tile);
+      oGrid.appendChild(tile);
+    }
+
+    const pGrid = document.getElementById("pane-grid");
+    pGrid.innerHTML = "";
+    for (const key of PANE_ORDER) {
+      const active = state.pane === key;
+      const tile = document.createElement("div");
+      tile.className = `ind-tile${active ? " active" : ""}`;
+      const mainBtn = document.createElement("button");
+      mainBtn.className = "ind-tile-main";
+      mainBtn.textContent = paneLabel(key, state.params[key]);
+      mainBtn.addEventListener("click", () => {
+        state.pane = key;
+        if (key === "off" || key === "volume") state.paneData = [];
+        else refreshIndicators();
+        renderIndicatorModal();
+        scheduleSavePrefs();
+        requestDraw();
+      });
+      tile.appendChild(mainBtn);
+      if (key !== "off" && key !== "volume" && (PANE_DEFS[key]?.params?.length || 0) > 0) {
+        const editBtn = document.createElement("button");
+        editBtn.className = "ind-tile-edit";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openIndicatorSettings(false, key);
+        });
+        tile.appendChild(editBtn);
+      }
+      pGrid.appendChild(tile);
     }
   }
 
-  document.getElementById("ind-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeAllPopups("ind");
+  document.getElementById("ind-btn").addEventListener("click", () => {
+    closeAllPopups("ind-modal");
     renderIndicatorModal();
-    indModal.classList.remove("hidden");
-  });
-  document.getElementById("ind-close").addEventListener("click", () => indModal.classList.add("hidden"));
-
-  const isSettingsEl = document.getElementById("ind-settings-params");
-  const isColorSection = document.getElementById("ind-color-section");
-  const isSwatchesEl = document.getElementById("ind-color-swatches");
-
-  function openOverlaySettings(key, kind) {
-    editingOverlayKey = key;
-    editingPaneKey = null;
-    document.getElementById("ind-settings-title").textContent = `${overlayLabel(key, state.params[key])} Settings`;
-    isSettingsEl.innerHTML = "";
-    const specs = OVERLAY_SPECS[kind] || [];
-    for (const [pName, pLabel, pType, lo, hi] of specs) {
-      const row = document.createElement("div");
-      row.className = "param-row";
-      const lbl = document.createElement("span");
-      lbl.textContent = pLabel;
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.step = pType === "int" ? "1" : "any";
-      inp.min = lo;
-      inp.max = hi;
-      inp.value = state.params[key][pName];
-      inp.dataset.pname = pName;
-      inp.dataset.ptype = pType;
-      inp.dataset.lo = lo;
-      inp.dataset.hi = hi;
-      row.appendChild(lbl);
-      row.appendChild(inp);
-      isSettingsEl.appendChild(row);
-    }
-
-    if (NO_COLOR_KINDS.has(kind)) {
-      isColorSection.classList.add("hidden");
-      tempColor = null;
-    } else {
-      isColorSection.classList.remove("hidden");
-      tempColor = state.colors[key];
-      buildSwatchRow(isSwatchesEl, SWATCHES, (c) => {
-        tempColor = c;
-        highlightSwatch(isSwatchesEl, tempColor);
-      }, BAND_KINDS.has(kind));
-      highlightSwatch(isSwatchesEl, tempColor);
-    }
-    indSettingsModal.classList.remove("hidden");
-  }
-
-  function openPaneSettings(key) {
-    editingPaneKey = key;
-    editingOverlayKey = null;
-    tempColor = null;
-    document.getElementById("ind-settings-title").textContent = `${paneLabel(key, state.params[key] || {})} Settings`;
-    isSettingsEl.innerHTML = "";
-    const specs = PANE_DEFS[key]?.params || [];
-    for (const [pName, pLabel, pType, lo, hi] of specs) {
-      const row = document.createElement("div");
-      row.className = "param-row";
-      const lbl = document.createElement("span");
-      lbl.textContent = pLabel;
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.step = pType === "int" ? "1" : "any";
-      inp.min = lo;
-      inp.max = hi;
-      inp.value = state.params[key][pName];
-      inp.dataset.pname = pName;
-      inp.dataset.ptype = pType;
-      inp.dataset.lo = lo;
-      inp.dataset.hi = hi;
-      row.appendChild(lbl);
-      row.appendChild(inp);
-      isSettingsEl.appendChild(row);
-    }
-    isColorSection.classList.add("hidden");
-    indSettingsModal.classList.remove("hidden");
-  }
-
-  document.getElementById("ind-settings-close").addEventListener("click", () => indSettingsModal.classList.add("hidden"));
-  document.getElementById("ind-settings-cancel").addEventListener("click", () => indSettingsModal.classList.add("hidden"));
-
-  document.getElementById("ind-settings-reset").addEventListener("click", () => {
-    if (editingOverlayKey) {
-      const meta = OVERLAY_MAP[editingOverlayKey];
-      state.params[editingOverlayKey] = { ...meta.defaults };
-      if (!NO_COLOR_KINDS.has(meta.kind)) state.colors[editingOverlayKey] = meta.color;
-      openOverlaySettings(editingOverlayKey, meta.kind);
-    } else if (editingPaneKey) {
-      state.params[editingPaneKey] = { ...PANE_DEFS[editingPaneKey].defaults };
-      openPaneSettings(editingPaneKey);
-    }
+    document.getElementById("ind-modal").classList.remove("hidden");
   });
 
-  document.getElementById("ind-settings-apply").addEventListener("click", async () => {
-    const newParams = {};
-    for (const inp of isSettingsEl.querySelectorAll("input")) {
-      const pName = inp.dataset.pname;
-      const pType = inp.dataset.ptype;
-      const lo = Number(inp.dataset.lo);
-      const hi = Number(inp.dataset.hi);
-      let val = Number(inp.value);
-      if (!Number.isFinite(val)) val = lo;
-      val = clamp(val, lo, hi);
-      newParams[pName] = pType === "int" ? Math.round(val) : val;
-    }
-
-    if (editingOverlayKey) {
-      const key = editingOverlayKey;
-      state.params[key] = newParams;
-      if (tempColor) state.colors[key] = tempColor;
-      indSettingsModal.classList.add("hidden");
-      renderIndicatorModal();
-      scheduleSavePrefs();
-      if (state.activeOverlays.has(key)) {
-        try {
-          state.indData[key] = await fetchIndicatorSeries(OVERLAY_MAP[key].kind, state.params[key]);
-        } catch (_) {}
-        scheduleSavePrefs();
-        requestDraw();
-      }
-    } else if (editingPaneKey) {
-      const key = editingPaneKey;
-      state.params[key] = newParams;
-      indSettingsModal.classList.add("hidden");
-      renderIndicatorModal();
-      scheduleSavePrefs();
-      if (state.pane === key) {
-        try {
-          state.paneData = await fetchIndicatorSeries(key, state.params[key]);
-        } catch (_) {}
-        scheduleSavePrefs();
-        requestDraw();
-      }
-    }
-  });
-
-  const drawScrollEl = document.getElementById("draw-scroll");
-  const drawBtnEl = document.getElementById("draw-btn");
-
-  function refreshDrawBtnUi() {
-    const count = getDrawings().length;
-    if (state.activeDrawTool) {
-      drawBtnEl.className = "btn-primary";
-      drawBtnEl.innerHTML = `Draw* <span class="arrow">▼</span>`;
-    } else if (count > 0) {
-      drawBtnEl.className = "btn-grid";
-      drawBtnEl.innerHTML = `Draw(${count}) <span class="arrow">▼</span>`;
-    } else {
-      drawBtnEl.className = "btn-panel";
-      drawBtnEl.innerHTML = `Draw <span class="arrow">▼</span>`;
-    }
+  const drawBtn = document.getElementById("draw-btn");
+  function refreshDrawBtn() {
+    drawBtn.className = state.activeDrawTool ? "btn-primary" : "btn-panel";
   }
 
-  function renderDrawModal() {
-    drawScrollEl.innerHTML = "";
+  function renderDrawingModal() {
+    const list = getDrawings();
+    const actLbl = state.activeDrawTool ? DRAWING_TOOL_MAP[state.activeDrawTool]?.label : "None";
+    document.getElementById("draw-status-lbl").textContent = `Active Tool: ${actLbl} | Drawings: ${list.length}`;
+    const catBox = document.getElementById("draw-categories");
+    catBox.innerHTML = "";
+
     for (const cat of DRAWING_CATEGORIES) {
-      const secTitle = document.createElement("div");
-      secTitle.className = "section-title";
-      secTitle.textContent = cat;
-      drawScrollEl.appendChild(secTitle);
-
+      const title = document.createElement("div");
+      title.className = "section-title";
+      title.textContent = cat;
       const grid = document.createElement("div");
       grid.className = "draw-grid";
-      for (const [toolKey, toolLabel, toolCat] of DRAWING_TOOLS) {
-        if (toolCat !== cat) continue;
+
+      for (const [toolKey, label, tCat] of DRAWING_TOOLS) {
+        if (tCat !== cat) continue;
         const b = document.createElement("button");
-        b.className = "draw-card-btn" + (state.activeDrawTool === toolKey ? " active" : "");
-        b.textContent = toolLabel;
+        b.className = `draw-card-btn${state.activeDrawTool === toolKey ? " active" : ""}`;
+        b.textContent = label;
         b.addEventListener("click", () => {
-          state.activeDrawTool = state.activeDrawTool === toolKey ? null : toolKey;
+          state.activeDrawTool = toolKey;
           state.draftPoints = [];
           state.draftPreviewPoint = null;
-          refreshDrawBtnUi();
-          renderDrawModal();
-          if (state.activeDrawTool) {
-            drawModal.classList.add("hidden");
-          }
+          state.selectedDrawingIdx = null;
+          const g = getGeometry();
+          state.drawCursorPos = [g.left + g.width * 0.5, g.priceTop + g.priceHeight * 0.5];
+          updateDrawingQuickBar();
+          refreshDrawBtn();
+          document.getElementById("draw-modal").classList.add("hidden");
           requestDraw();
         });
         grid.appendChild(b);
       }
-      drawScrollEl.appendChild(grid);
+      catBox.append(title, grid);
     }
   }
 
-  document.getElementById("draw-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeAllPopups("draw");
-    renderDrawModal();
-    drawModal.classList.remove("hidden");
+  drawBtn.addEventListener("click", () => {
+    closeAllPopups("draw-modal");
+    renderDrawingModal();
+    document.getElementById("draw-modal").classList.remove("hidden");
   });
-  document.getElementById("draw-close").addEventListener("click", () => drawModal.classList.add("hidden"));
+
+  document.getElementById("draw-cancel-tool").addEventListener("click", () => {
+    state.activeDrawTool = null;
+    state.draftPoints = [];
+    state.draftPreviewPoint = null;
+    state.drawCursorPos = null;
+    refreshDrawBtn();
+    renderDrawingModal();
+    requestDraw();
+  });
 
   document.getElementById("draw-clear-all").addEventListener("click", () => {
     state.drawingsBySymbol[state.symbol] = [];
     state.selectedDrawingIdx = null;
-    state.activeDrawTool = null;
     state.draftPoints = [];
     state.draftPreviewPoint = null;
-    refreshDrawBtnUi();
-    syncQuickBar();
-    renderDrawModal();
-    scheduleSavePrefs();
+    state.drawCursorPos = null;
+    updateDrawingQuickBar();
+    savePrefs();
+    renderDrawingModal();
     requestDraw();
   });
 
-  function syncQuickBar() {
+  function updateDrawingQuickBar() {
+    const bar = document.getElementById("draw-quick-bar");
     const list = getDrawings();
-    const idx = state.selectedDrawingIdx;
-    if (idx === null || idx < 0 || idx >= list.length) {
-      drawQuickBar.classList.add("hidden");
+    if (state.selectedDrawingIdx === null || !list[state.selectedDrawingIdx]) {
+      bar.classList.add("hidden");
       return;
     }
-    const d = list[idx];
-    drawQuickBar.classList.remove("hidden");
-    const lockBtn = document.getElementById("q-lock");
-    lockBtn.textContent = d.locked ? "Unlock" : "Lock";
-    lockBtn.style.background = d.locked ? "#f59e0b" : "";
-    lockBtn.style.color = d.locked ? "#000" : "";
-    const visBtn = document.getElementById("q-hide");
-    visBtn.textContent = d.visible === false ? "Show" : "Hide";
+    const obj = list[state.selectedDrawingIdx];
+    bar.classList.remove("hidden");
+    document.getElementById("dq-width").textContent = `${(obj.width || 1.0).toFixed(1)}px`;
+    document.getElementById("dq-style").textContent = obj.line_style || "Solid";
+    document.getElementById("dq-lock").textContent = obj.locked ? "Unlock" : "Lock";
   }
 
-  let editingDrawingIdx = null;
-  let dsColor = "#000000";
-  let dsWidth = 1.0;
-  let dsStyle = "Solid";
-
-  function openDrawingSettings(idx) {
+  document.getElementById("dq-color").addEventListener("click", () => {
     const list = getDrawings();
-    if (idx === null || idx < 0 || idx >= list.length) return;
-    editingDrawingIdx = idx;
-    const d = list[idx];
-    dsColor = d.color || "#000000";
-    dsWidth = d.width || 1.0;
-    dsStyle = d.line_style || "Solid";
-    const meta = DRAWING_TOOL_MAP[d.type];
-    document.getElementById("ds-title").textContent = `${meta ? meta.label : d.type} Properties`;
-    document.getElementById("ds-width-lbl").textContent = `Line width: ${dsWidth.toFixed(1)}`;
-    document.getElementById("ds-style-lbl").textContent = `Line style: ${dsStyle}`;
-
-    buildSwatchRow(document.getElementById("ds-swatches"), SWATCHES, (c) => {
-      dsColor = c;
-      highlightSwatch(document.getElementById("ds-swatches"), dsColor);
-    }, false);
-    highlightSwatch(document.getElementById("ds-swatches"), dsColor);
-    drawSettingsModal.classList.remove("hidden");
-  }
-
-  document.getElementById("ds-close").addEventListener("click", () => drawSettingsModal.classList.add("hidden"));
-  document.getElementById("ds-cancel").addEventListener("click", () => drawSettingsModal.classList.add("hidden"));
-
-  for (const b of document.querySelectorAll("[data-w]")) {
-    b.addEventListener("click", () => {
-      dsWidth = Number(b.dataset.w);
-      document.getElementById("ds-width-lbl").textContent = `Line width: ${dsWidth.toFixed(1)}`;
-    });
-  }
-  for (const b of document.querySelectorAll("[data-st]")) {
-    b.addEventListener("click", () => {
-      dsStyle = b.dataset.st;
-      document.getElementById("ds-style-lbl").textContent = `Line style: ${dsStyle}`;
-    });
-  }
-
-  document.getElementById("ds-apply").addEventListener("click", () => {
-    const list = getDrawings();
-    if (editingDrawingIdx !== null && list[editingDrawingIdx]) {
-      const d = list[editingDrawingIdx];
-      d.color = dsColor;
-      d.width = dsWidth;
-      d.line_style = dsStyle;
-      scheduleSavePrefs();
-      requestDraw();
-    }
-    drawSettingsModal.classList.add("hidden");
-  });
-
-  document.getElementById("q-edit").addEventListener("click", () => {
-    if (state.selectedDrawingIdx !== null) openDrawingSettings(state.selectedDrawingIdx);
-  });
-  document.getElementById("q-lock").addEventListener("click", () => {
-    const list = getDrawings();
-    if (state.selectedDrawingIdx !== null && list[state.selectedDrawingIdx]) {
-      list[state.selectedDrawingIdx].locked = !list[state.selectedDrawingIdx].locked;
-      syncQuickBar();
-      scheduleSavePrefs();
-      requestDraw();
-    }
-  });
-  document.getElementById("q-hide").addEventListener("click", () => {
-    const list = getDrawings();
-    if (state.selectedDrawingIdx !== null && list[state.selectedDrawingIdx]) {
-      const d = list[state.selectedDrawingIdx];
-      d.visible = d.visible === false ? true : false;
-      syncQuickBar();
-      scheduleSavePrefs();
-      requestDraw();
-    }
-  });
-  document.getElementById("q-del").addEventListener("click", () => {
-    const list = getDrawings();
-    if (state.selectedDrawingIdx !== null && list[state.selectedDrawingIdx]) {
-      list.splice(state.selectedDrawingIdx, 1);
-      state.selectedDrawingIdx = null;
-      refreshDrawBtnUi();
-      syncQuickBar();
-      scheduleSavePrefs();
-      requestDraw();
-    }
-  });
-
-  document.getElementById("auto-btn").addEventListener("click", () => setAutoScale(true));
-
-  const newsBtn = document.getElementById("news-btn");
-  function refreshNewsBtn() {
-    newsBtn.className = state.newsEnabled ? "btn-primary" : "btn-panel";
-  }
-  refreshNewsBtn();
-  newsBtn.addEventListener("click", () => {
-    state.newsEnabled = !state.newsEnabled;
-    refreshNewsBtn();
-    scheduleSavePrefs();
+    const obj = list[state.selectedDrawingIdx];
+    if (!obj) return;
+    const idx = SWATCHES.findIndex((c) => c.toLowerCase() === (obj.color || "").toLowerCase());
+    obj.color = SWATCHES[(idx + 1) % SWATCHES.length];
+    savePrefs();
     requestDraw();
   });
 
-  document.getElementById("news-close").addEventListener("click", () => newsModal.classList.add("hidden"));
-  newsModal.addEventListener("click", (e) => {
-    if (e.target === newsModal) newsModal.classList.add("hidden");
+  document.getElementById("dq-width").addEventListener("click", () => {
+    const list = getDrawings();
+    const obj = list[state.selectedDrawingIdx];
+    if (!obj) return;
+    const widths = [1.0, 2.0, 3.0, 4.0];
+    const cur = obj.width || 1.0;
+    const next = widths.find((w) => w > cur + 0.05) || widths[0];
+    obj.width = next;
+    updateDrawingQuickBar();
+    savePrefs();
+    requestDraw();
   });
 
-  document.getElementById("fs-btn").addEventListener("click", requestFullview);
+  document.getElementById("dq-style").addEventListener("click", () => {
+    const list = getDrawings();
+    const obj = list[state.selectedDrawingIdx];
+    if (!obj) return;
+    const styles = ["Solid", "Dashed", "Dotted"];
+    obj.line_style = styles[(styles.indexOf(obj.line_style || "Solid") + 1) % styles.length];
+    updateDrawingQuickBar();
+    savePrefs();
+    requestDraw();
+  });
 
-  const bgDotBtn = document.getElementById("bg-dot-btn");
-  const bgSwatchesEl = document.getElementById("bg-swatches");
-  const bgH = document.getElementById("bg-h");
-  const bgS = document.getElementById("bg-s");
-  const bgV = document.getElementById("bg-v");
-  const bgHexVal = document.getElementById("bg-hex-val");
-  let bgBeforeOpen = null;
+  document.getElementById("dq-lock").addEventListener("click", () => {
+    const list = getDrawings();
+    const obj = list[state.selectedDrawingIdx];
+    if (!obj) return;
+    obj.locked = !obj.locked;
+    updateDrawingQuickBar();
+    savePrefs();
+  });
 
-  function syncHsvSlidersFromHex(hex) {
+  document.getElementById("dq-del").addEventListener("click", () => {
+    const list = getDrawings();
+    if (state.selectedDrawingIdx === null || !list[state.selectedDrawingIdx]) return;
+    list.splice(state.selectedDrawingIdx, 1);
+    state.selectedDrawingIdx = null;
+    updateDrawingQuickBar();
+    savePrefs();
+    requestDraw();
+  });
+
+  document.getElementById("dq-settings").addEventListener("click", () => {
+    const list = getDrawings();
+    const obj = list[state.selectedDrawingIdx];
+    if (!obj) return;
+    openDrawingSettingsModal(obj, state.selectedDrawingIdx);
+  });
+
+  function openDrawingSettingsModal(obj, idx) {
+    closeAllPopups("draw-settings-modal");
+    document.getElementById("ds-info").textContent = `${DRAWING_TOOL_MAP[obj.type]?.label || obj.type} #${idx + 1}`;
+    const cRow = document.getElementById("ds-colors");
+    cRow.innerHTML = "";
+    for (const hex of SWATCHES) {
+      const b = document.createElement("button");
+      b.className = "swatch-btn";
+      b.style.background = hex;
+      b.textContent = (obj.color || "").toLowerCase() === hex.toLowerCase() ? "✓" : "";
+      b.addEventListener("click", () => {
+        obj.color = hex;
+        cRow.querySelectorAll("button").forEach((x) => { x.textContent = ""; });
+        b.textContent = "✓";
+        savePrefs();
+        requestDraw();
+      });
+      cRow.appendChild(b);
+    }
+
+    const wSlider = document.getElementById("ds-width");
+    const wLbl = document.getElementById("ds-width-lbl");
+    wSlider.value = obj.width || 1.0;
+    wLbl.textContent = `Line width: ${(obj.width || 1.0).toFixed(1)}`;
+    wSlider.oninput = () => {
+      obj.width = parseFloat(wSlider.value);
+      wLbl.textContent = `Line width: ${obj.width.toFixed(1)}`;
+      updateDrawingQuickBar();
+      savePrefs();
+      requestDraw();
+    };
+
+    const stBtn = document.getElementById("ds-style-btn");
+    const stLbl = document.getElementById("ds-style-lbl");
+    stLbl.textContent = `Line style: ${obj.line_style || "Solid"}`;
+    stBtn.onclick = () => {
+      const styles = ["Solid", "Dashed", "Dotted"];
+      obj.line_style = styles[(styles.indexOf(obj.line_style || "Solid") + 1) % styles.length];
+      stLbl.textContent = `Line style: ${obj.line_style}`;
+      updateDrawingQuickBar();
+      savePrefs();
+      requestDraw();
+    };
+
+    const visBtn = document.getElementById("ds-vis-btn");
+    visBtn.textContent = obj.visible === false ? "Show" : "Hide";
+    visBtn.onclick = () => {
+      obj.visible = obj.visible === false;
+      visBtn.textContent = obj.visible === false ? "Show" : "Hide";
+      savePrefs();
+      requestDraw();
+    };
+
+    const lockBtn = document.getElementById("ds-lock-btn");
+    lockBtn.textContent = obj.locked ? "Unlock" : "Lock";
+    lockBtn.onclick = () => {
+      obj.locked = !obj.locked;
+      lockBtn.textContent = obj.locked ? "Unlock" : "Lock";
+      updateDrawingQuickBar();
+      savePrefs();
+    };
+
+    document.getElementById("ds-del-btn").onclick = () => {
+      getDrawings().splice(idx, 1);
+      state.selectedDrawingIdx = null;
+      document.getElementById("draw-settings-modal").classList.add("hidden");
+      updateDrawingQuickBar();
+      savePrefs();
+      requestDraw();
+    };
+
+    document.getElementById("draw-settings-modal").classList.remove("hidden");
+  }
+
+  const bgPanel = document.getElementById("bg-panel");
+  const bgHue = document.getElementById("bg-hue");
+  const bgSat = document.getElementById("bg-sat");
+  const bgVal = document.getElementById("bg-val");
+  const bgSwatches = document.getElementById("bg-swatches");
+
+  for (const hex of BG_PRESETS) {
+    const b = document.createElement("button");
+    b.style.background = hex;
+    b.addEventListener("click", () => setBgColor(hex, true));
+    bgSwatches.appendChild(b);
+  }
+
+  function syncHsvSliders(hex) {
     const [r, g, b] = hexToRgb(hex);
     const [h, s, v] = rgbToHsv(r, g, b);
-    bgH.value = Math.round(h * 360);
-    bgS.value = Math.round(s * 100);
-    bgV.value = Math.round(v * 100);
-    bgHexVal.textContent = hex.toUpperCase();
+    bgHue.value = h;
+    bgSat.value = s;
+    bgVal.value = v;
+    document.getElementById("bg-hex").textContent = hex.toUpperCase();
   }
 
-  function applyHsvFromSliders() {
-    const [r, g, b] = hsvToRgb(Number(bgH.value) / 360, Number(bgS.value) / 100, Number(bgV.value) / 100);
-    const hex = rgbToHex(r, g, b);
-    state.bgCustom = true;
+  function setBgColor(hex, custom = true) {
+    state.bgCustom = custom;
     applyTheme(hex);
-    bgHexVal.textContent = hex.toUpperCase();
-    updatePriceHeader();
+    syncHsvSliders(hex);
+    updateHeaderPrice(state.lastPrice, null);
+    scheduleSavePrefs();
     requestDraw();
   }
 
-  buildSwatchRow(bgSwatchesEl, BG_PRESETS, (col) => {
-    state.bgCustom = true;
-    applyTheme(col);
-    syncHsvSlidersFromHex(col);
-    updatePriceHeader();
-    requestDraw();
-  }, false);
+  function onHsvSlide() {
+    const [r, g, b] = hsvToRgb(parseFloat(bgHue.value), parseFloat(bgSat.value), parseFloat(bgVal.value));
+    setBgColor(rgbToHex(r, g, b), true);
+  }
+  bgHue.addEventListener("input", onHsvSlide);
+  bgSat.addEventListener("input", onHsvSlide);
+  bgVal.addEventListener("input", onHsvSlide);
 
-  bgH.addEventListener("input", applyHsvFromSliders);
-  bgS.addEventListener("input", applyHsvFromSliders);
-  bgV.addEventListener("input", applyHsvFromSliders);
-
-  bgDotBtn.addEventListener("click", (e) => {
+  document.getElementById("color-dot").addEventListener("click", (e) => {
     e.stopPropagation();
     const wasHidden = bgPanel.classList.contains("hidden");
-    closeAllPopups("bg");
+    closeAllPopups("bg-panel");
     if (wasHidden) {
-      bgBeforeOpen = { bg: THEME.bg, custom: state.bgCustom };
-      syncHsvSlidersFromHex(THEME.bg);
+      syncHsvSliders(THEME.bg);
       bgPanel.classList.remove("hidden");
-    } else {
-      bgPanel.classList.add("hidden");
     }
   });
 
-  document.getElementById("bg-cancel").addEventListener("click", () => {
-    if (bgBeforeOpen) {
-      state.bgCustom = bgBeforeOpen.custom;
-      applyTheme(bgBeforeOpen.bg);
-      updatePriceHeader();
-      requestDraw();
-    }
+  document.getElementById("bg-reset").addEventListener("click", () => {
+    setBgColor(DEFAULT_THEME.bg, false);
+  });
+  document.getElementById("bg-done").addEventListener("click", () => {
     bgPanel.classList.add("hidden");
   });
 
-  document.getElementById("bg-apply").addEventListener("click", () => {
-    bgPanel.classList.add("hidden");
-    scheduleSavePrefs();
+  if (superCoinDotBtn) {
+    superCoinDotBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeAllPopups();
+      toggleSuperCoinTable();
+    });
+  }
+
+  document.getElementById("fullscreen-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeAllPopups();
+    requestFullview();
   });
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".dropdown-wrap")) tfMenu.classList.add("hidden");
-    if (!e.target.closest("#bg-panel") && !e.target.closest("#bg-dot-btn")) {
-      if (!bgPanel.classList.contains("hidden")) {
-        bgPanel.classList.add("hidden");
-        scheduleSavePrefs();
-      }
+    if (!e.target.closest("#bg-panel") && !e.target.closest("#color-dot") &&
+        !e.target.closest("#tf-menu") && !e.target.closest("#tf-btn")) {
+      bgPanel.classList.add("hidden");
+      tfMenu.classList.add("hidden");
     }
   });
 
-  for (const m of [coinModal, indModal, drawModal, indSettingsModal, drawSettingsModal]) {
-    m.addEventListener("click", (e) => {
-      if (e.target === m) m.classList.add("hidden");
-    });
-  }
-
-  window.addEventListener("keydown", (e) => {
+  // Keyboard shortcuts for PC / laptop users
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
     if (e.key === "Escape") {
+      closeAllPopups();
       if (state.activeDrawTool) {
         state.activeDrawTool = null;
         state.draftPoints = [];
         state.draftPreviewPoint = null;
-        refreshDrawBtnUi();
+        state.drawCursorPos = null;
+        refreshDrawBtn();
         requestDraw();
-        return;
-      }
-      closeAllPopups(null);
-    } else if ((e.key === "Delete" || e.key === "Backspace") && document.activeElement.tagName !== "INPUT") {
-      const list = getDrawings();
-      if (state.selectedDrawingIdx !== null && list[state.selectedDrawingIdx]) {
-        list.splice(state.selectedDrawingIdx, 1);
-        state.selectedDrawingIdx = null;
-        refreshDrawBtnUi();
-        syncQuickBar();
-        scheduleSavePrefs();
-        requestDraw();
-      }
-    }
-  });
-
-  // =====================================================================
-  // 10. Pointer / Touch / Wheel Pan, Pinch Zoom & Drawing Interaction
-  // =====================================================================
-  let mode = null; // 'pan' | 'scale_y' | 'pinch' | 'drag_draw'
-  let dragStartX = 0, dragStartY = 0;
-  let dragMovedPx = false;
-  let panStartRightIdx = 0;
-  let scaleStartRange = null;
-  let pinchStartDist = 0;
-  let pinchStartViewCount = 80;
-  let pinchStartMidBar = 0;
-  let pinchStartRightOffset = 0;
-  let activeTouches = new Map();
-
-  function hitTestDrawing(px, py, g) {
-    const list = getDrawings();
-    const tol = 14 * state.uiScale;
-    const ptTol = 16 * state.uiScale;
-
-    const checkSingle = (idx) => {
-      const d = list[idx];
-      if (!d || d.visible === false || !Array.isArray(d.points) || d.points.length === 0) return null;
-      const pts = d.points.map((p) => [timeToX(p.time, g), priceToY(p.price, g)]);
-      for (let k = 0; k < pts.length; k++) {
-        if (Math.hypot(px - pts[k][0], py - pts[k][1]) <= ptTol) {
-          return { index: idx, anchorIndex: k };
-        }
-      }
-      const [sx, sy] = pts[0];
-      if (d.type === "hline" && Math.abs(py - sy) <= tol) return { index: idx, anchorIndex: null };
-      if (d.type === "hray" && px >= sx - tol && Math.abs(py - sy) <= tol) return { index: idx, anchorIndex: null };
-      if (d.type === "vline" && Math.abs(px - sx) <= tol) return { index: idx, anchorIndex: null };
-      if (d.type === "crossline" && (Math.abs(px - sx) <= tol || Math.abs(py - sy) <= tol)) return { index: idx, anchorIndex: null };
-
-      if (["rectangle", "gann_box", "gann_square", "gann_square_fixed", "price_range", "date_range", "date_price_range", "long_pos", "short_pos", "pos_forecast", "fixed_vol_profile"].includes(d.type) && pts.length >= 2) {
-        const [ax, ay] = pts[0], [bx, by] = pts[1];
-        if (px >= Math.min(ax, bx) - tol && px <= Math.max(ax, bx) + tol && py >= Math.min(ay, by) - tol && py <= Math.max(ay, by) + tol) {
-          return { index: idx, anchorIndex: null };
-        }
-      }
-      for (let k = 0; k < pts.length - 1; k++) {
-        const [ax, ay] = pts[k], [bx, by] = pts[k + 1];
-        const dx = bx - ax, dy = by - ay;
-        const den = dx * dx + dy * dy;
-        const t = den <= 1e-9 ? 0 : clamp(((px - ax) * dx + (py - ay) * dy) / den, 0, 1);
-        if (Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) <= tol) {
-          return { index: idx, anchorIndex: null };
-        }
-      }
-      return null;
-    };
-
-    if (state.selectedDrawingIdx !== null && state.selectedDrawingIdx >= 0 && state.selectedDrawingIdx < list.length) {
-      const selHit = checkSingle(state.selectedDrawingIdx);
-      if (selHit) return selHit;
-    }
-
-    for (let i = list.length - 1; i >= 0; i--) {
-      const hit = checkSingle(i);
-      if (hit) return hit;
-    }
-    return { index: null, anchorIndex: null };
-  }
-
-  function hitTestNews(px, py) {
-    if (!state.newsEnabled) return null;
-    for (let i = state.newsHitboxes.length - 1; i >= 0; i--) {
-      const hb = state.newsHitboxes[i];
-      if (Math.hypot(px - hb.cx, py - hb.cy) <= hb.r) {
-        return hb.item;
-      }
-    }
-    return null;
-  }
-
-  function openNewsModal(item) {
-    if (!item) return;
-    closeAllPopups("news-modal");
-    const sent = (item.sentiment || "NEUTRAL").toUpperCase();
-    const pill = document.getElementById("news-badge-pill");
-    pill.textContent = sent;
-    pill.style.background = sent === "BULLISH" ? GREEN : ((sent === "BEARISH" || sent === "HIGH IMPACT") ? RED : THEME.muted);
-
-    document.getElementById("news-modal-title").textContent = item.source || "Market News";
-    const localPhStr = Number.isFinite(Number(item.timestamp)) && Number(item.timestamp) > 0 ? formatUtc8Full(Number(item.timestamp)) : "";
-    const rawTimeStr = item.time_str || "";
-    const timeDisplay = localPhStr && rawTimeStr ? `${localPhStr} (${rawTimeStr})` : (localPhStr || rawTimeStr);
-    document.getElementById("news-meta-text").textContent =
-      `${item.source || ""}${item.source && timeDisplay ? " • " : ""}${timeDisplay}`;
-    document.getElementById("news-headline").textContent = item.title || "";
-    document.getElementById("news-details-text").textContent = item.details || "";
-
-    const mediaBox = document.getElementById("news-media-box");
-    mediaBox.innerHTML = "";
-    if (item.image_url) {
-      const img = document.createElement("img");
-      img.src = item.image_url;
-      img.alt = item.title || "News";
-      img.onerror = () => { mediaBox.textContent = item.badge || "NEWS"; };
-      mediaBox.appendChild(img);
-    } else {
-      mediaBox.textContent = item.badge || "NEWS";
-    }
-    newsModal.classList.remove("hidden");
-  }
-
-  function handleChartTap(px, py, g) {
-    const newsHit = hitTestNews(px, py);
-    if (newsHit) {
-      openNewsModal(newsHit);
-      return;
-    }
-
-    if (state.activeDrawTool) {
-      const toolKey = state.activeDrawTool;
-      const meta = DRAWING_TOOL_MAP[toolKey] || { pts: 2 };
-      const clickTime = xToTime(px, g);
-      const clickPrice = yToPrice(py, g);
-      state.draftPoints.push({ time: clickTime, price: clickPrice });
-
-      const singlePointTools = new Set([
-        "hline", "hray", "vline", "crossline", "anchored_vwap",
-        "text", "note", "anchored_note", "signpost", "price_label", "arrow_marker", "flag_mark"
-      ]);
-      const needed = singlePointTools.has(toolKey) ? 1 : (meta.pts || 2);
-
-      if (state.draftPoints.length >= needed) {
-        const list = getDrawings();
-        const newDrawing = {
-          id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          type: toolKey,
-          points: state.draftPoints.slice(0, needed),
-          color: "#000000",
-          width: 1.0,
-          line_style: "Solid",
-          locked: false,
-          visible: true,
-        };
-        list.push(newDrawing);
-        state.selectedDrawingIdx = list.length - 1;
-        state.activeDrawTool = null;
-        state.draftPoints = [];
-        state.draftPreviewPoint = null;
-        refreshDrawBtnUi();
-        syncQuickBar();
-        scheduleSavePrefs();
-      }
-      requestDraw();
-      return;
-    }
-
-    if (!dragMovedPx) {
-      const hit = hitTestDrawing(px, py, g);
-      if (hit.index !== null) {
-        const alreadySelected = state.selectedDrawingIdx === hit.index;
-        state.selectedDrawingIdx = hit.index;
-        syncQuickBar();
-        if (alreadySelected) {
-          openDrawingSettings(hit.index);
-        }
-        requestDraw();
-        return;
       } else if (state.selectedDrawingIdx !== null) {
         state.selectedDrawingIdx = null;
-        syncQuickBar();
+        updateDrawingQuickBar();
         requestDraw();
-        return;
-      }
-    }
-
-    if (state.candles.length > 0) {
-      const slot = getSlot(g);
-      const idx = clamp(Math.round(xToBar(px, g)), 0, state.candles.length - 1);
-      if (state.crosshairActive && state.crosshairIndex === idx) {
+      } else if (state.crosshairActive) {
         state.crosshairActive = false;
-        state.crosshairIndex = null;
-      } else {
-        state.crosshairActive = true;
-        state.crosshairIndex = idx;
-        state.crosshairY = clamp(py, g.priceTop, g.priceBottom);
+        requestDraw();
       }
-      requestDraw();
-    }
-  }
-
-  canvas.addEventListener("pointerdown", (e) => {
-    closeAllPopups(null);
-    canvas.setPointerCapture(e.pointerId);
-    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    const rect = chartContainer.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const g = getGeometry();
-
-    if (activeTouches.size >= 2) {
-      const pts = Array.from(activeTouches.values());
-      pinchStartDist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-      pinchStartViewCount = state.viewCount;
-      const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
-      pinchStartMidBar = xToBar(midX, g);
-      pinchStartRightOffset = (g.right - midX) / Math.max(getSlot(g), 1e-6);
-      mode = "pinch";
-      return;
-    }
-
-    dragStartX = px;
-    dragStartY = py;
-    dragMovedPx = false;
-
-    if (state.activeDrawTool) {
-      state.draftPreviewPoint = { time: xToTime(px, g), price: yToPrice(py, g) };
-      mode = "pan";
-      panStartRightIdx = state.rightIdx;
-      requestDraw();
-      return;
-    }
-
-    const hit = hitTestDrawing(px, py, g);
-    const list = getDrawings();
-    if (hit.index !== null && list[hit.index] && !list[hit.index].locked) {
-      state.selectedDrawingIdx = hit.index;
-      state.draggingAnchorIdx = hit.anchorIndex;
-      state.dragLastTime = xToTime(px, g);
-      state.dragLastPrice = yToPrice(py, g);
-      syncQuickBar();
-      mode = "drag_draw";
-      requestDraw();
-      return;
-    }
-
-    if (px >= g.right) {
-      if (state.autoScale && state.range) {
-        [state.manLow, state.manHigh] = state.range;
-        state.autoScale = false;
-        refreshAutoBtn();
-      }
-      scaleStartRange = state.manLow !== null && state.manHigh !== null ? [state.manLow, state.manHigh] : state.range;
-      mode = "scale_y";
-      return;
-    }
-
-    mode = "pan";
-    panStartRightIdx = state.rightIdx;
-  });
-
-  canvas.addEventListener("pointermove", (e) => {
-    const rect = chartContainer.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const g = getGeometry();
-
-    if (activeTouches.has(e.pointerId)) {
-      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
-
-    if (mode === "pinch" && activeTouches.size >= 2) {
-      const pts = Array.from(activeTouches.values());
-      const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-      state.viewCount = pinchStartViewCount * (pinchStartDist / dist);
-      clampView();
-      const newSlot = getSlot(g);
-      const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
-      state.rightIdx = pinchStartMidBar - 0.5 + (g.right - midX) / Math.max(newSlot, 1e-6) - (pinchStartRightOffset - (g.right - midX) / Math.max(pinchStartViewCount ? g.width / pinchStartViewCount : newSlot, 1e-6));
-      clampView();
-      requestDraw();
-      return;
-    }
-
-    if (Math.hypot(px - dragStartX, py - dragStartY) > 5) {
-      dragMovedPx = true;
-    }
-
-    if (state.activeDrawTool && state.draftPoints.length > 0) {
-      state.draftPreviewPoint = { time: xToTime(px, g), price: yToPrice(py, g) };
-      requestDraw();
-    }
-
-    if (state.crosshairActive) {
-      state.crosshairIndex = clamp(Math.round(xToBar(px, g)), 0, Math.max(0, state.candles.length - 1));
-      state.crosshairY = clamp(py, g.priceTop, g.priceBottom);
-      requestDraw();
-    }
-
-    if (mode === "drag_draw") {
+    } else if ((e.key === "Delete" || e.key === "Backspace") && state.selectedDrawingIdx !== null) {
       const list = getDrawings();
-      const d = list[state.selectedDrawingIdx];
-      if (!d || d.locked) return;
-      const curT = xToTime(px, g);
-      const curP = yToPrice(py, g);
-      if (state.draggingAnchorIdx !== null && d.points[state.draggingAnchorIdx]) {
-        d.points[state.draggingAnchorIdx] = { time: curT, price: curP };
-      } else {
-        const dt = curT - state.dragLastTime;
-        const dp = curP - state.dragLastPrice;
-        for (const pt of d.points) {
-          pt.time += dt;
-          pt.price += dp;
-        }
-      }
-      state.dragLastTime = curT;
-      state.dragLastPrice = curP;
-      requestDraw();
-      return;
-    }
-
-    if (mode === "scale_y" && scaleStartRange) {
-      const [sLo, sHi] = scaleStartRange;
-      const factor = Math.exp((py - dragStartY) * 0.01);
-      const mid = (sLo + sHi) / 2;
-      const half = ((sHi - sLo) / 2) * factor;
-      setManualRange(mid - half, mid + half);
-      return;
-    }
-
-    if (mode === "pan") {
-      const deltaBars = (px - dragStartX) / Math.max(getSlot(g), 1e-6);
-      state.rightIdx = panStartRightIdx + deltaBars;
-      clampView();
-      updateStatusText();
-      requestDraw();
-    }
-  });
-
-  function endPointer(e) {
-    if (activeTouches.has(e.pointerId)) {
-      activeTouches.delete(e.pointerId);
-    }
-    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
-
-    const rect = chartContainer.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const g = getGeometry();
-
-    if (mode === "pan" || mode === "drag_draw") {
-      if (!dragMovedPx && activeTouches.size === 0) {
-        handleChartTap(px, py, g);
-      } else if (mode === "drag_draw") {
-        scheduleSavePrefs();
-      }
-    }
-    if (mode === "pan" || mode === "pinch") {
-      scheduleSavePrefs();
-    }
-
-    if (activeTouches.size === 0) {
-      mode = null;
-      state.draggingAnchorIdx = null;
-      scaleStartRange = null;
-    }
-  }
-
-  canvas.addEventListener("pointerup", endPointer);
-  canvas.addEventListener("pointercancel", endPointer);
-
-  canvas.addEventListener("dblclick", (e) => {
-    const rect = chartContainer.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const g = getGeometry();
-    if (px >= g.right) {
-      setAutoScale(true);
-    } else {
-      const hit = hitTestDrawing(px, py, g);
-      if (hit.index !== null) {
-        state.selectedDrawingIdx = hit.index;
-        syncQuickBar();
-        openDrawingSettings(hit.index);
+      if (list[state.selectedDrawingIdx] && !list[state.selectedDrawingIdx].locked) {
+        e.preventDefault();
+        list.splice(state.selectedDrawingIdx, 1);
+        state.selectedDrawingIdx = null;
+        updateDrawingQuickBar();
+        savePrefs();
+        requestDraw();
       }
     }
   });
 
-  canvas.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const rect = chartContainer.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const g = getGeometry();
-
-    if (px >= g.right) {
-      scalePriceAxis(e.deltaY > 0 ? 1.12 : 0.89);
-      return;
-    }
-
-    const anchorBar = xToBar(px, g);
-    const zoomFactor = e.deltaY > 0 ? 1.15 : 0.87;
-    state.viewCount *= zoomFactor;
-    clampView();
-    const newSlot = getSlot(g);
-    state.rightIdx = anchorBar - 0.5 + (g.right - px) / Math.max(newSlot, 1e-6);
-    clampView();
-    updateStatusText();
-    requestDraw();
-    scheduleSavePrefs();
-  }, { passive: false });
-
   // =====================================================================
-  // 11. Startup Sequence
+  // 12. Startup Sequence
   // =====================================================================
-  positionSuperCoinTable();
-  syncSuperCoinUi();
-  updateResponsiveScale();
   refreshAutoBtn();
-  refreshDrawBtnUi();
-  syncQuickBar();
+  refreshNewsBtn();
+  updateResponsiveScale();
+  renderSuperCoinRows(state.superCoinCoins);
+  syncSuperCoinUi();
+  pollSuperCoins();
   loadContracts();
-  loadInitialData(!loadedFromSync || state.candles.length === 0);
+  loadChart(state.symbol, state.interval, state.candles.length > 0);
 })();
