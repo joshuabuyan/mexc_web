@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MEXC Web — 4H / 1H / 15m OI Conviction</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="dark-theme">
+  <header class="top-bar">
+    <div class="brand-group">
+      <span class="brand-title">MEXC WEB</span>
+      <span class="stack-pill">4H Context · 1H Decision · 15m Golden Early</span>
+    </div>
+    <div class="active-pair-box">
+      <span class="muted">Active Contract:</span>
+      <strong id="active-contract-label">PENDLE_USDT</strong>
+      <span id="active-price-label" class="price-tag">--</span>
+    </div>
+    <div class="controls-group">
+      <label class="filter-toggle">
+        <input type="checkbox" id="filter-golden-early" />
+        <span>⚡ Golden Early Only</span>
+      </label>
+      <button id="refresh-scan-btn" class="btn-refresh" type="button">Refresh Scan</button>
+      <span id="scan-status" class="muted">Ready</span>
+    </div>
+  </header>
+
+  <main class="workspace-grid">
+    <!-- Left / Primary Chart Stage -->
+    <section class="chart-panel" aria-label="Active MEXC Perpetual Chart">
+      <div class="chart-toolbar">
+        <div class="tf-buttons" role="group" aria-label="Chart Timeframe">
+          <button class="tf-btn" data-tf="15" type="button">15m</button>
+          <button class="tf-btn active" data-tf="60" type="button">1H</button>
+          <button class="tf-btn" data-tf="240" type="button">4H</button>
+        </div>
+        <div id="chart-meta" class="muted">Click any scanner row to load MEXC contract</div>
+      </div>
+      <div id="chart-canvas-wrap" class="chart-canvas-wrap">
+        <canvas id="mexc-chart-canvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Bottom-Right / Scanner Panel -->
+    <aside class="scanner-panel" aria-label="CoinGecko Mid/Low-Cap OI Conviction Scanner">
+      <div class="scanner-header">
+        <div>
+          <h2>CoinGecko Mid/Low-Cap OI Conviction</h2>
+          <p class="muted">4H primary + 1H decision + 15m golden early trigger</p>
+        </div>
+        <span id="scanner-count" class="count-badge">0 coins</span>
+      </div>
+
+      <div class="scanner-table-wrap">
+        <table id="oi-conviction-table" class="scanner-table">
+          <thead>
+            <tr>
+              <th class="col-coin">Coin</th>
+              <th class="col-signal">Signal</th>
+              <th class="col-mtf-oi" title="4H OI % (top) / 1H OI % (bottom)">OI 4H/1H</th>
+              <th class="col-mtf-px" title="4H Price % (top) / 15m Price % (bottom)">4H/15m</th>
+              <th class="col-score">Score</th>
+            </tr>
+          </thead>
+          <tbody id="oi-conviction-tbody">
+            <tr>
+              <td colspan="5" class="empty-row">Loading multi-timeframe OI conviction scan...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/static/chart.js"></script>
+</body>
+</html>
