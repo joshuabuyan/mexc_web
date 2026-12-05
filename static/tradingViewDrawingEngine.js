@@ -1,7 +1,10 @@
 /**
  * tradingViewDrawingEngine.js
- * Enforces drawing resize behavior whenever a drawing is unlocked (!drawing.locked)
- * and suppresses resize handles/dragging when locked (drawing.locked === true).
+ * Enforces strict TradingView interaction parity:
+ * - Unlocked drawings are resizable via handles unless locked (drawing.locked === true)
+ * - Locked drawing suppresses handles and lets pointer events pass through to chart pan/zoom
+ * - Long/Short position tools expose independent tp, entry, sl, and time_end handles
+ *   with live R:R, TP %, and SL % calculations
  */
 
 export const POSITION_TOOLS = new Set(["long_pos", "short_pos", "pos_forecast"]);
@@ -97,7 +100,7 @@ export function buildPositionGeometry(drawing, mapper) {
 }
 
 export function getDrawingHandles(drawing, mapper) {
-  // Unlocked drawings expose resize/edit handles; locked drawings never do
+  // Strictly suppress handles when locked
   if (!drawing || drawing.locked || drawing.visible === false) return [];
 
   if (POSITION_TOOLS.has(drawing.type)) {
@@ -239,7 +242,7 @@ export function hitTestDrawings(drawings, px, py, mapper, uiScale = 1, preferred
 }
 
 export function applyDrawingDrag(drawing, dragInfo, curTime, curPrice, dTime, dPrice, mapper) {
-  // Strictly block any resize or drag mutation when locked is true
+  // Strictly block any mutation when drawing is locked
   if (!drawing || drawing.locked) return false;
 
   const handleId = dragInfo?.handleId || "body";
@@ -249,18 +252,23 @@ export function applyDrawingDrag(drawing, dragInfo, curTime, curPrice, dTime, dP
     const isShort = drawing.type === "short_pos";
 
     if (handleId === "tp") {
+      // Adjust ONLY TP price; keep entryPrice and slPrice untouched
       drawing.tpPrice = isShort
         ? Math.min(curPrice, levels.entryPrice)
         : Math.max(curPrice, levels.entryPrice);
     } else if (handleId === "sl") {
+      // Adjust ONLY SL price; keep entryPrice and tpPrice untouched
       drawing.slPrice = isShort
         ? Math.max(curPrice, levels.entryPrice)
         : Math.min(curPrice, levels.entryPrice);
     } else if (handleId === "entry") {
+      // Adjust ONLY Entry price; keep tpPrice and slPrice static
       drawing.entryPrice = curPrice;
     } else if (handleId === "time_end") {
+      // Adjust ONLY time span end
       drawing.endTime = curTime;
     } else {
+      // Translate whole position setup preserving offsets
       drawing.startTime = levels.startTime + dTime;
       drawing.endTime = levels.endTime + dTime;
       drawing.entryPrice = levels.entryPrice + dPrice;
@@ -363,7 +371,7 @@ export function drawTradingViewOverlays(ctx, drawing, geom, mapper, uiScale, isS
     ctx.restore();
   }
 
-  // Render resize handles only when selected and unlocked
+  // Only render edit handles when unlocked and selected
   if (isSelected && !drawing.locked) {
     const handles = getDrawingHandles(drawing, mapper);
     ctx.save();
@@ -371,11 +379,11 @@ export function drawTradingViewOverlays(ctx, drawing, geom, mapper, uiScale, isS
     for (const h of handles) {
       ctx.fillStyle = h.role === "tp" ? "#26a69a" : h.role === "sl" ? "#ef5350" : "#2962ff";
       ctx.beginPath();
-      ctx.arc(h.x, h.y, 5.5 * uiScale, 0, Math.PI * 2);
+      ctx.arc(h.x, h.y, 5.2 * uiScale, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(h.x, h.y, 2.4 * uiScale, 0, Math.PI * 2);
+      ctx.arc(h.x, h.y, 2.3 * uiScale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
